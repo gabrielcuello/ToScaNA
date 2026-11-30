@@ -65,7 +65,9 @@ real-space correlation functions:
     monitor, computing the angle of every detector cell, combining all
     numors and cells on a regular $2\theta$ grid, converting to momentum
     transfer $Q$, and writing the diffractograms in the formats of D4 and of
-    the program CORRECT (Chapter~\ref{ch:d4creg}).
+    the program CORRECT (Chapter~\ref{ch:d4creg}). The efficiencies of the
+    576 detector cells are obtained beforehand from a vanadium scan with
+    \code{d4ceff} (Chapter~\ref{ch:d4ceff}).
   \item \textbf{Calibration} of the incident wavelength $\lambda$ and of the
     zero angle $2\theta_0$ with a nickel powder (Chapter~\ref{ch:nickel}).
   \item \textbf{Description of the experiment}: sample composition,
@@ -93,9 +95,13 @@ real-space correlation functions:
   \item \textbf{d4numor}, a survey tool for sets of numors (variables,
     averages, detector movement, preset calculator), and the NeXus reader
     that ToScaNA uses for both the old and the current D4 formats
-    (Section~\ref{sec:d4numor}).
+    (Section~\ref{sec:d4numor});
+  \item \textbf{d4ceff}, the relative efficiencies of the detector cells
+    from a vanadium scan, a Python version of the FORTRAN program
+    \code{effd4c} that reads NeXus files and computes errors
+    (Chapter~\ref{ch:d4ceff}).
 \end{itemize}
-These three have their own manuals in \code{docs/pycorrect},
+The first three have their own manuals in \code{docs/pycorrect},
 \code{docs/mcams} and \code{docs/d4numor}.
 
 \section{How this manual is organised}
@@ -224,6 +230,11 @@ experiment/
 
 A typical D4 experiment is analysed in this order.
 \begin{enumerate}
+  \setcounter{enumi}{-1}
+  \item \textbf{Detector efficiencies}, once per reactor cycle or after an
+    intervention on the detector (usually done by the instrument team):
+    \code{d4ceff} on the vanadium efficiency scan gives the \code{<eff>}
+    file (Chapter~\ref{ch:d4ceff}).
   \item \textbf{Regroup the Ni powder} measurement with \code{d4creg}, with
     the zero angle set to 0 and the nominal wavelength.
   \item \textbf{Calibrate}: fit the Ni diffractogram to obtain $\lambda$ and
@@ -295,12 +306,13 @@ runInfo = readParam("vanadium.par")
 \code{readParam} first re-creates \code{../logfiles/d4creg.log}, so the log of
 a previous run is overwritten unless it was renamed (see below).
 
-\section{Auxiliary input files}
+\section{Auxiliary input files}\label{sec:auxfiles}
 
 \paragraph{Efficiencies} (\code{<eff>}): one line per cell,
 \code{bank cell efficiency}, both indices starting at 1; lines containing
 \code{\#} are ignored. A value $\le 0$ marks a dead cell, which is then
-excluded. Cells not listed keep efficiency 1.
+excluded. Cells not listed keep efficiency 1. This file is produced by
+\code{d4ceff} from a vanadium efficiency scan (Chapter~\ref{ch:d4ceff}).
 \begin{lstlisting}
 # bank cell efficiency
 1 1 0.9834
@@ -376,6 +388,257 @@ Message & Meaning / action \\
 \code{WARNING: In getDiffA function ... angular step} & The step was smaller than a cell and was enlarged. \\
 \code{Invalid numor entry} / \code{Invalid numor range} & \code{<num>} must be 6 digits, or \code{first-last} with first $\le$ last. \\
 \code{Wrong input in line} & A line does not start with \code{\#}, \code{!} or \code{<}. \\
+\bottomrule
+\end{longtable}
+
+% =====================================================================
+\chapter{Detector efficiencies: d4ceff}\label{ch:d4ceff}
+% =====================================================================
+
+\code{toscana.d4ceff} computes the relative efficiency of each of the
+$9\times64 = 576$ cells of the D4 detector from a vanadium scan, and writes
+the efficiency file that \code{d4creg} reads (tag \code{<eff>},
+Section~\ref{sec:auxfiles}). It is the Python version of the FORTRAN program
+\code{effd4c} (version 1.2, G.~J.~Cuello, 2002). It reads NeXus numors (old
+and current formats) and ILL ASCII numors, computes statistical errors,
+corrects the bugs of the original program (Section~\ref{sec:d4ceff-fortran})
+and runs in about one second for a scan of 700 numors, once the files are
+read.
+
+\section{Principle}
+
+The efficiency scan is a long series of numors measured with a vanadium rod
+as sample. The detector moves in steps of one cell ($0.125^\circ$), usually
+from $-78^\circ$ to $11^\circ$ (about 710 numors). Each scattering angle is
+therefore measured by many different cells. For numor $n$, bank $d$ and
+cell $c$:
+\begin{align*}
+  y_{ndc} &= \frac{N^\mathrm{dt}_{ndc}}{M^\mathrm{dt}_n}\,\frac{M_0}{\varepsilon^0_{dc}},
+  \qquad \frac{\sigma_{y}}{y} = \sqrt{\frac{1}{N_{ndc}}+\frac{1}{M_n}},\\
+  2\theta_{ndc} &= 2\theta_{1,n} - 2\theta_0 + 15^\circ d + \text{dec}_d + 0.125^\circ c,
+\end{align*}
+where $N$ and $M$ are the raw counts of the cell and of the monitor,
+$N^\mathrm{dt}$ and $M^\mathrm{dt}$ the same after the dead-time correction
+(the model of \code{d4creg}), $M_0 = 10^6$, and $\varepsilon^0$ the starting
+efficiency: 1, or $-1$ for the cells excluded from the start.
+\begin{enumerate}
+  \item \textbf{Reference spectrum.} For every numor and bank, the 64 cells
+    are rebinned on a regular angular grid: each cell is a rectangle of one
+    cell width, shared between the bins it overlaps in proportion to the
+    overlap, as in \code{rebin}. The spectrum of a bank, $S_d(2\theta)$, is
+    the mean of these rebinned spectra over all numors. The reference
+    spectrum $S(2\theta)$ is the mean of $S_d$ over the banks that cover the
+    angle. The errors are those of a mean,
+    $\sqrt{\sum\sigma^2}/k$.
+  \item \textbf{Efficiency of a cell.} For every numor in which the angle of
+    the cell lies in the accepted ranges (by default
+    $[-76^\circ,-22^\circ]$ and $[6^\circ,137^\circ]$, which excludes the
+    region around the direct beam):
+    \[ r_n = \frac{y_{ndc}}{S(2\theta_{ndc})}, \qquad
+       \varepsilon_{dc} = \frac{1}{N_{dc}}\sum_n r_n,\qquad
+       \sigma_\varepsilon = \frac{1}{N_{dc}}\sqrt{\sum_n \sigma_{r_n}^2},\qquad
+       \frac{\sigma_{r_n}^2}{r_n^2} = \frac{\sigma_y^2}{y^2}+\frac{\sigma_S^2}{S^2}. \]
+    $S$ is interpolated linearly at the exact angle of the cell.
+  \item \textbf{Iteration} \newbeh. The reference spectrum at an angle is
+    $F(2\theta)$ times the mean efficiency of the banks that cover that
+    angle. This set of banks changes along the scan, so a single pass leaves
+    a bias of about $10^{-3}$ on whole banks. This is twice the statistical
+    error of a good scan. d4ceff therefore repeats steps 1--2 with the
+    intensities divided by the efficiencies of the previous pass, until the
+    largest change is smaller than $0.05$ times the median error (typically
+    10--20 passes of about 0.1~s each). With \code{iterations=1} the
+    result is that of the original single-pass method.
+\end{enumerate}
+Besides the statistical error $\sigma_\varepsilon$, d4ceff gives the error
+estimated from the scatter of the individual ratios,
+$\mathrm{std}(r_n)/\sqrt{N_{dc}}$. The two should agree. A cell whose
+dispersion error is much larger than its statistical error has a problem
+that counting statistics do not explain (an unstable cell, or a sample or
+background problem at some angles).
+
+\warn{The efficiencies are only meaningful for a complete, dense scan: the
+detector must move by more than the distance between banks ($15^\circ$), in
+steps of about one cell. A normal 20-numor measurement is not enough, and
+d4ceff warns when the scan is too short or too coarse. A short scan of
+$12^\circ$ in 17 positions gives efficiencies modulated with the shape of
+the vanadium spectrum, because the spectrum and the efficiencies cannot be
+separated.}
+
+\section{Input files}
+
+\begin{itemize}
+  \item \textbf{Numors} in the folder given by \code{path_raw} (option
+    \code{-r}). For each numor the format is chosen automatically: NeXus if
+    \code{<numor>.nxs} exists, otherwise ILL ASCII \code{<numor>}. Numors
+    that are not found are skipped, with a warning.
+  \item \textbf{Bank shifts} (\code{decfile}, option \code{-d}): the file of
+    \code{d4creg} (\code{bank shift} per line; also \code{zeros} or
+    \code{manual}). Default: \code{dec.dec}.
+  \item \textbf{Bad cells} (\code{badfile}, option \code{-b} or \code{-i}):
+    one \code{bank cell} pair per line, both starting at 1; lines containing
+    \code{\#} are comments. These cells get efficiency $-1$. Default: none.
+    This is the format of the \code{badd4c.*} files of the ILL d4ceff.
+\end{itemize}
+
+\section{Use in a Jupyter notebook}
+
+\begin{lstlisting}[language=Python]
+from toscana import d4ceff
+
+# 1. read the scan once (NeXus and/or ASCII, chosen numor by numor)
+scan = d4ceff.read_scan("415125-415827", path_raw="../rawdata")
+print(scan)                      # numors, angular range, missing numors
+
+# 2. compute (can be repeated with other options without reading again)
+res = d4ceff.compute_efficiencies(scan, decfile="dec.dec",
+                                  badfile="badd4c.bad")
+#   prints a summary: scan, options, iterations, statistics, outliers
+
+# 3. look at the result
+res.plot()                       # efficiencies with errors, and S(2theta)
+res.efficiency[2, 10]            # bank 3, cell 11 (0-based indices)
+res.error[2, 10], res.npoints[2, 10]
+res.statistics()                 # dict: mean, std, mean errors, ...
+
+# 4. write the files
+res.save("effd4c_2023.eff", per_detector=False, spectrum=True)
+\end{lstlisting}
+To compare with the efficiency file in use:
+\begin{lstlisting}[language=Python]
+from toscana.dataio.corrections import getEff
+old = getEff("effd4c.eff")       # (9, 64), NaN for dead cells
+res.plot(compare=old)
+\end{lstlisting}
+Other useful calls: \code{scan.select(mask)} removes numors without reading
+the files again, e.g.\ \code{scan.select(np.array(scan.numors) != "415300")};
+\code{d4ceff.read_numor(numor, path_raw)} reads one numor;
+\code{help(d4ceff.compute_efficiencies)} lists every option.
+
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.27\textwidth} p{0.67\textwidth}@{}}
+\toprule
+Argument of \code{compute_efficiencies} & Meaning (default) \\
+\midrule\endhead
+\code{scan} & An \code{EffScan} from \code{read_scan}, or the numors to read (then \code{path_raw}, \code{data_format} are used). \\
+\code{decfile}, \code{badfile} & Shift and bad-cell files (\code{"dec.dec"}, \code{None}). \\
+\code{grid} & Angular grid of the reference spectrum, (min, max, step) in degrees ($(-80, 140, 0.125)$). The step should be the cell width. \\
+\code{ranges} & Accepted angular ranges, after subtracting $2\theta_0$ ($[(-76,-22),(6,137)]$). \\
+\code{twotheta0} & Zero angle subtracted from all angles (0). It only moves the accepted ranges. \\
+\code{dead_time} & Dead times of monitor and detector cells in s ($(2.4\times10^{-6}, 7\times10^{-6})$, as \code{d4creg}; the FORTRAN program used $(12\times10^{-6}, 7.17\times10^{-6})$, \code{d4ceff.FORTRAN_DEAD_TIME}). \\
+\code{kill_edges} & Exclude the first and last cell of every bank (\code{False}). \\
+\code{geometry} & Divide by the flat-detector factor $1/[1+(x/R)^2]$, $x=(c-32.5)\times2.5$~mm, $R=1145.92$~mm, before comparing (\code{False}). The result then does \emph{not} contain this factor, and since \code{d4creg} does not apply it, keep \code{False} for a file meant for \code{d4creg}. \\
+\code{iterations}, \code{tolerance} & Maximum number of passes and convergence criterion (30, 0.05); \code{iterations=1}: single pass. \\
+\code{angle_tolerance} & Warn when read and requested angles differ by more than this number of cells (1). \\
+\code{legacy} & Reproduce the FORTRAN \code{effd4c} v1.2 numerically, including its bugs (\code{False}; for validation only). \\
+\bottomrule
+\end{longtable}
+
+\section{Command line}
+
+With \code{toscana} importable (Chapter~\ref{ch:install}):
+\begin{lstlisting}
+python -m toscana.d4ceff -r ../rawdata -d dec.dec -b badd4c.bad 415125 415827
+python -m toscana.d4ceff -r ../rawdata -o effd4c_2023.eff 415125-415827
+python -m toscana.d4ceff -r ../rawdata --spectrum -9 --plot eff.png 415125-415827
+python -m toscana.d4ceff --help
+\end{lstlisting}
+The options keep the letters of the FORTRAN program and of the ILL
+\code{d4ceff_nexus}, so old command lines still work.
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.30\textwidth} p{0.64\textwidth}@{}}
+\toprule
+Option & Meaning (default) \\
+\midrule\endhead
+\code{numors} & \code{first last} (FORTRAN syntax), \code{first-last}, \code{first-last:step} or a comma-separated list. \\
+\code{-r DIR} & Folder of the raw numors (current folder). \\
+\code{-o FILE} & Efficiency file (\code{<last numor>.eff}). \\
+\code{-d FILE} & Shift file, or \code{zeros}, \code{manual} (\code{dec.dec}). \\
+\code{-b FILE}, \code{-i FILE} & Bad-cell file (none). \\
+\code{-a MIN MAX STEP} & Angular grid ($-80$ $140$ $0.125$). \\
+\code{-z DEG} & Zero angle (0). \\
+\code{--ranges LO HI ...} & Accepted ranges, as pairs ($-76$ $-22$ $6$ $137$). \\
+\code{--dead-time TM TD} & Dead times in s ($2.4\times10^{-6}$ $7\times10^{-6}$). \\
+\code{--format F} & \code{auto}, \code{nexus} or \code{ascii} (\code{auto}). \\
+\code{--kill-edges}, \code{--geometry} & As \code{kill_edges}, \code{geometry} above. \\
+\code{--iterations N}, \code{--tolerance-iter X} & Iteration (30, 0.05). \\
+\code{--legacy} & FORTRAN numbers (validation only). \\
+\code{-9} & Also one file per bank. \\
+\code{--spectrum} & Also the reference spectrum. \\
+\code{--no-error-file} & Do not write \code{<root>_err.eff}. \\
+\code{--plot [FILE]} & Plot on screen, or to \code{FILE}. \\
+\code{-q} & Print only errors. \\
+\bottomrule
+\end{longtable}
+The program returns 0 on success, and 1 with a message on the standard
+error if a file is missing or a value is wrong.
+
+\section{Output files}
+
+\code{<root>} is the name given with \code{-o} (or to \code{save}) without
+\code{.eff}; by default it is the last numor.
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.24\textwidth} p{0.70\textwidth}@{}}
+\toprule
+File & Content \\
+\midrule\endhead
+\code{<root>.eff} & The efficiency file for \code{d4creg}: a header of comment lines (numors, command line, bad-cell and shift files, sample, options, date), then one block per bank with \code{bank cell efficiency}. Dead or excluded cells have $-1$. Same layout as the files of the ILL \code{d4ceff_nexus}. \\
+\code{<root>_err.eff} & The same file with three more columns: statistical error, error from the dispersion, number of numors used. It can itself be used as an efficiency file, because \code{getEff} reads the first three columns. \\
+\code{<root>.log} & The summary, the list of numors read (format, monitor, time, angle) and the number of points of every cell. \\
+\code{<root>_det<d>.eff} & With \code{-9}: one file per bank, \code{cell efficiency error} (the \code{det<d>.eff} files of the FORTRAN program). \\
+\code{<root>_spectrum.dat} & With \code{--spectrum}: $2\theta$, $S$, $\sigma_S$, then $S_d$ and $\sigma_{S_d}$ of the nine banks; 0 where there are no data. \\
+\bottomrule
+\end{longtable}
+Example of \code{<root>_err.eff}:
+\begin{lstlisting}
+# Detector 1 :
+#    icell   eff   err   err_disp   npts
+#
+ 1     1          -1   0.000e+00   0.000e+00      0
+ 1     2   0.9937026   3.363e-04   3.344e-04    473
+ 1     3   0.9891754   3.347e-04   3.288e-04    475
+\end{lstlisting}
+
+\section{Differences from the FORTRAN program}\label{sec:d4ceff-fortran}
+
+The translation was first checked in \code{legacy} mode: on a synthetic scan
+of 713 numors, the FORTRAN program (compiled with gfortran, changing only the
+routine that reads the numors) and \code{d4ceff} with \code{legacy=True} give
+the same efficiencies and errors to the 8 digits written by the FORTRAN
+program ($5\times10^{-8}$), both with starting efficiencies 1 and with the
+geometric factor (test \code{test_legacy_matches_fortran}). The following
+problems of the original were then corrected (all marked \newbeh):
+\begin{longtable}{@{}p{0.04\textwidth} p{0.90\textwidth}@{}}
+\toprule
+& Problem in \code{effd4c} v1.2 and correction \\
+\midrule\endhead
+F1 & The cell was compared with the bin \code{int((2theta-angle(1))/delta)+1}, a \emph{truncation}, while \code{eqbin} puts a cell in the bins centred around it. For banks whose shift has a fractional part between 0 and $-0.0625^\circ$ (banks 2 and 3 with the usual \code{dec.dec}, $-0.027^\circ$ and $-0.026^\circ$), every cell was compared with the spectrum one bin ($0.125^\circ$) too low. Now: linear interpolation at the exact angle. \\
+F2 & Errors of a mean computed as $\sqrt{\sum\sigma^2/k}$, the typical error of \emph{one} value, which does not decrease with $k$. For the efficiency this overestimated the error by $\sqrt{N}\approx25$. Now $\sqrt{\sum\sigma^2}/k$. \\
+F3 & Cells with zero counts: $\sqrt{1/N}$ and $y/S$ divided by zero, so Inf or NaN went into the efficiency. Now such a numor is not used for that cell. \\
+F4 & A cell without any accepted point got $0/0$ = NaN. Now it gets $-1$ and is reported. \\
+F5 & Poisson errors from the dead-time corrected counts. Now from the raw counts, scaled by the dead-time factor (as \code{d4creg}, \st{C5}). \\
+F6 & The default efficiency file name was never initialised (the line was commented out), so the type of starting efficiency (ones, dead edge cells, or the geometric factor) depended on the content of memory. Now explicit options \code{kill_edges} and \code{geometry}, both off by default. \\
+F7 & The zero angle \code{-z} was announced in the help but never read. Now used. \\
+F8 & The ASCII reader skipped a fixed number of lines. The current ASCII format (``D4C version 1 Juin 2000'', with the \code{TotalCnts} lines) has more header lines and was read wrongly. Now the ToScaNA readers, which find the blocks by their markers, plus NeXus. \\
+F9 & \code{kont(9,NMCHAN)} was initialised with \code{ndet=1,10}, an out-of-bounds write (harmless: it wrote zeros on zeros). \\
+\bottomrule
+\end{longtable}
+\noindent On the synthetic scan, with true efficiencies known, the
+deviations of the result from the truth are $2.9\times10^{-4}$ (rms). The
+statistical errors are $3.1\times10^{-4}$, and the pulls have a width of
+$0.93$--$1.01$ for three random scans. A single pass gives deviations of
+$6\times10^{-4}$ (bank bias), and the FORTRAN errors were $9.6\times10^{-3}$.
+Reading the same numors in ASCII and in NeXus gives identical efficiencies.
+
+\section{Messages}
+
+\begin{longtable}{@{}p{0.42\textwidth} p{0.52\textwidth}@{}}
+\toprule
+Message & Meaning / action \\
+\midrule\endhead
+\code{the scan covers ... deg in ... positions} & Not a dense efficiency scan; the result is not reliable. \\
+\code{the iteration did not converge} & Usually the same cause; or a numor with a problem (use \code{scan.select} to remove it). \\
+\code{... numor(s) not found and skipped} & Missing files in \code{-r}; check the folder or the numors. \\
+\code{... read angle differing from the requested one} & The detector was not at the requested position; the read angle is used. \\
+\code{dead-time correction factor <= 0 for numor ...} & Count rate times dead time $\ge1$: wrong dead time or saturated cell. \\
+\code{... cell(s) without any accepted point} & Cells never in the accepted ranges, or always without counts; they get $-1$. \\
+\code{Outliers (>4 std, bank/cell)} in the summary & Cells far from the others: check them, and add them to the bad-cell file if they are faulty. \\
 \bottomrule
 \end{longtable}
 
@@ -1167,7 +1430,7 @@ same reader. To see where each quantity of a file comes from:
 
 \section{Tests}
 
-\code{python tests/run_tests.py} runs the 121 tests in about 80 seconds and
+\code{python tests/run_tests.py} runs the 174 tests in a few minutes and
 ends with \code{OK} when everything works. Run it after any change to the
 code. Appendix~\ref{app:tests} explains what each test checks and how to add
 one.

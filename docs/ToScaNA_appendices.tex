@@ -1035,6 +1035,7 @@ File & Role \\
 \code{test_physical_choices.py} & Annulus volume, free cross sections, sigmoid, $Q_0$, weighted Ni fit. \\
 \code{test_misc.py} & Isotopes, data files, Ni calibration, \code{showTable}, project layout, text encoding. \\
 \code{test_integration.py} & NeXus reading in both formats, d4numor, pycorrect command line, MCAMS nuclear data, bridge. \\
+\code{test_d4ceff.py}, \code{synthetic_eff.py}, \code{data/d4ceff_fortran_reference.txt} & The efficiency calculation \code{d4ceff} on a synthetic vanadium scan with known efficiencies (\code{synthetic_eff.make_scan}), against the output of the FORTRAN \code{effd4c} recorded in the data file. \\
 \code{test_workflow_correction.py}, \code{synthetic_d4.py} & The pycorrect method on a synthetic experiment with known S(Q) (\code{synthetic_d4.make_experiment}). \\
 \code{test_correction_mcams.py} & The MCAMS method: hollow sample, can with a gap, furnace and shield, absorber, \code{.qdat} sample, built forward with MCAMS factors and recovered to $10^{-7}$; identity with CORRECT given CORRECT's factors; \code{<LayNN>} parsing; transmissions; factor files on both scales; pycorrect's limits. \\
 \code{test_example.py} & The \code{example} folder with the full formalism (environment a body, absorber a configuration): noise free, every unknown ($d\sigma/d\Omega$, $I_h$, $I_c$, $K$, $B$) recovered to $10^{-6}$, also over-determined (extra empty run); with noise, $d\sigma/d\Omega$ and $B$ within their errors (rms $\approx1\sigma$); \code{.qdat} input; command line outputs; its CORRECT command file equals \code{method="pycorrect"}. \\
@@ -1248,6 +1249,28 @@ prefix, grouped by test class.
 \bottomrule
 \end{longtable}
 
+\tssub*{\texttt{test\_d4ceff.py}}
+The synthetic scan (\code{synthetic_eff.make_scan}) has 713 numors from
+$-78^\circ$ to $11^\circ$ in steps of $0.125^\circ$, a vanadium-like profile
+with two weak peaks, random efficiencies ($1\pm0.03$, three dead cells),
+Poisson noise, dead time, the usual bank shifts and a small random error on
+the read angle.
+\begin{longtable}{@{}p{0.36\textwidth} p{0.58\textwidth}@{}}
+\toprule Test & What is checked \\ \midrule\endhead
+\tn{legacy\_\allowbreak{}matches\_\allowbreak{}fortran} & With \code{legacy=True} and the FORTRAN dead times, efficiencies and errors equal those of the FORTRAN \code{effd4c} v1.2 (compiled with gfortran, only the numor reader changed) to $2\times10^{-7}$, with starting efficiencies 1 and with the geometric factor; dead cells identical. \\
+\tn{recovers\_\allowbreak{}true\_\allowbreak{}efficiencies} & Default mode: rms deviation from the true efficiencies $<4\times10^{-4}$, pulls (deviation/error) of width between 0.8 and 1.2. \\
+\tn{dispersion\_\allowbreak{}error\_\allowbreak{}agrees\_\allowbreak{}with\_\allowbreak{}statistics} & Error from the scatter of the ratios / statistical error $=1\pm0.1$. \\
+\tn{iteration\_\allowbreak{}removes\_\allowbreak{}bank\_\allowbreak{}bias} & A single pass gives pulls wider than 1.5; the iteration reduces the deviations by more than 30\,\%. \\
+\tn{status\_\allowbreak{}and\_\allowbreak{}dead\_\allowbreak{}cells}, \tn{cell\_\allowbreak{}without\_\allowbreak{}counts\_\allowbreak{}is\_\allowbreak{}dead\_\allowbreak{}not\_\allowbreak{}nan} & Bad cells get $-1$ and error 0; a cell that never counts gets $-1$, no NaN anywhere (bugs F3, F4). \\
+\tn{twotheta0\_\allowbreak{}only\_\allowbreak{}moves\_\allowbreak{}ranges} & With all angles accepted, a zero angle of 3 bins does not change the efficiencies. \\
+\tn{dead\_\allowbreak{}time\_\allowbreak{}as\_\allowbreak{}getDTC}, \tn{angles\_\allowbreak{}as\_\allowbreak{}getAngles}, \tn{rebinning\_\allowbreak{}as\_\allowbreak{}numerics\_\allowbreak{}rebin} & The vectorised dead time, cell angles and rebinning equal \code{getDTC_mcounts}/\code{getDTC_dcounts}, \code{getAngles} and \code{rebin} (bins of 1 and 2 cells). \\
+\tn{dead\_\allowbreak{}time\_\allowbreak{}saturation\_\allowbreak{}raises}, \tn{grid\_\allowbreak{}and\_\allowbreak{}parsing}, \tn{initial\_\allowbreak{}efficiency}, \tn{bad\_\allowbreak{}cell\_\allowbreak{}file} & Error on saturation naming the numor; 1761 bins for $-80$..$140^\circ$ (FORTRAN \code{ndat}); numor syntaxes; edges, bad cells, geometric factor; bad-cell file reading and range check. \\
+\tn{files\_\allowbreak{}readable\_\allowbreak{}by\_\allowbreak{}getEff} & \code{<root>.eff} and \code{<root>_err.eff} read back by \code{getEff} (dead cells NaN); columns of the error and spectrum files. \\
+\tn{command\_\allowbreak{}line\_\allowbreak{}with\_\allowbreak{}nexus\_\allowbreak{}files}, \tn{module\_\allowbreak{}help} & A scan written as NeXus files is read back exactly and processed by the command line; missing data give exit code 1; \code{python -m toscana.d4ceff --help} works. \\
+\tn{real\_\allowbreak{}numors\_\allowbreak{}nexus\_\allowbreak{}ascii\_\allowbreak{}and\_\allowbreak{}load\_\allowbreak{}nxs} & On the real data (\code{TOSCANA_RAWDATA}): the fast NeXus reader equals \code{load_nxs}, and ASCII and NeXus numors give the same efficiencies. \\
+\bottomrule
+\end{longtable}
+
 \tssub*{\texttt{test\_workflow\_correction.py}}
 \begin{longtable}{@{}p{0.36\textwidth} p{0.58\textwidth}@{}}
 \toprule Test & What is checked \\ \midrule\endhead
@@ -1303,6 +1326,8 @@ toscana/                       (the project directory, imported as `toscana`)
   _aliases.py      toscana.math -> numerics, toscana.io -> dataio (warnings)
   calibration/     Ni powder calibration of wavelength and zero angle
   chemistry/       compatibility re-exports (composition helpers)
+  d4ceff/          relative efficiencies of the detector cells (python -m)
+  d4numor/         survey of numor sets (python -m)
   data/            ASCII x-y-e data containers with plotting
   dataio/          raw data, corrections, regrouping, parameter files, output
   experiment/      experiment, beam, container, vanadium, sample bookkeeping
@@ -2012,6 +2037,27 @@ for: add a path there if the format changes again. Manual:
 \code{preset}, \code{export_csv}, \code{to_dataframe}; functions
 \code{parse_numor_list}, \code{numor_info}, \code{main} (command line).
 Manual: \code{docs/d4numor/MANUAL.md}.
+
+\tssub{\texttt{d4ceff} --- relative efficiencies of the detector cells}
+Python version of the FORTRAN \code{effd4c} v1.2 (Chapter~\ref{ch:d4ceff}).
+Module \code{d4ceff.efficiency}: \code{read_scan(numors, path_raw,
+data_format="auto", ext=".nxs", fast=True, skip_missing=True)} $\to$
+\code{EffScan} (raw counts $(n,9,64)$, monitor, time, angles; method
+\code{select}); \code{read_numor}; \code{compute_efficiencies(scan, ...)}
+$\to$ \code{EfficiencyResult} (\code{efficiency}, \code{error},
+\code{error_dispersion}, \code{npoints}, \code{status}, reference spectrum;
+methods \code{save}, \code{summary}, \code{statistics}, \code{plot}). The
+building blocks are public: \code{read_bad_cells}, \code{initial_efficiency}
+(FORTRAN \code{eficiencia} + \code{igncell}), \code{dead_time_correction}
+(model of \code{getDTC_*}, all numors at once, no log),
+\code{cell_angles} (formula of \code{getAngles}),
+\code{normalised_intensities}, \code{angular_grid},
+\code{reference_spectrum} (FORTRAN \code{eqbin}/\code{addone}, algorithm of
+\code{rebin}, vectorised with \code{np.bincount}), \code{cell_efficiencies}
+(FORTRAN \code{effic}). Module \code{d4ceff.cli}: \code{build_parser},
+\code{main} (\code{python -m toscana.d4ceff}). Reuses
+\code{dataio.acquisition.load_nxs}, \code{readD4numorASCII},
+\code{dataio.corrections.getDec} and \code{d4numor.parse_numor_list}.
 
 \tssub{\texttt{corrections.pycorrect} --- CORRECT 2.24}
 \code{correct} (main program: \code{Correct}, \code{run_file},

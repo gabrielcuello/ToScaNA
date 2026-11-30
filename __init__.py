@@ -30,7 +30,9 @@ utils
 
 Not imported automatically (import them explicitly): ``calibration`` (Ni
 calibration of wavelength and zero angle), ``chemistry`` (compatibility
-re-exports), ``workflows`` (the d4creg regrouping workflow).
+re-exports), ``workflows`` (the d4creg regrouping workflow), ``d4numor``
+(survey of numor sets), ``d4ceff`` (relative efficiencies of the detector
+cells from a vanadium scan, ``python -m toscana.d4ceff``).
 
 Other names
 -----------
