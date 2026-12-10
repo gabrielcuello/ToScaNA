@@ -45,7 +45,7 @@ import numpy as np
 from .fileio import read_file, DataWriter
 from .harwell import lsq_cubic_spline
 from .ndplib import atcors, mscat
-from .routines import calibration_factor, plate, polyfit, polyval_c
+from .routines import calibrant_ratio_error, calibration_factor, plate, polyfit, polyval_c
 from .state import CorrectState, BKG_OF
 
 PI = math.pi
@@ -458,8 +458,13 @@ def correct_tof(st: CorrectState, verbose: bool = True):
             counts[calib] = spline_smooth(xdata if not f else xdata[:npts], counts[calib], 20)
         factor = calibration_factor(st, calib, f)      # plate: thickness, not t^2
         res["calib_smooth"] = counts[calib].copy()
+        # Unsmoothed vanadium: its error enters the ratio (CORRECT 2.24 never
+        # propagates it; kept with faithful=True).  The can is always smoothed.
+        smoothed = calib != "vanadium" or st.vanadium_smoothing == 1
+        errors["sample"] = calibrant_ratio_error(counts["sample"], errors["sample"],
+                                                 counts[calib], errors[calib],
+                                                 propagate=not (smoothed or f)) * factor
         counts["sample"] = counts["sample"] / counts[calib] * factor
-        errors["sample"] = errors["sample"] / counts[calib] * factor
         if st.write_calibration:
             writer.append(xdata, counts[calib], errors[calib], title=f"{calib} smoothed",
                           fnx=fnx, fny="Counts (corrected)", **hdr)

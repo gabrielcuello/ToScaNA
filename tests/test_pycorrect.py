@@ -216,6 +216,20 @@ def test_plate_normalisation():
     assert abs(_plate_roundtrip(0.2, 0.1, True, faithful=True) - 0.5) < 5e-3
 
 
+def test_calibrant_error_propagation():
+    """Error of I_s/I_v: both errors with an unsmoothed calibrant (Poisson
+    replicas of the ratio agree with the formula); sample error only as in
+    CORRECT 2.24 when propagate=False."""
+    from toscana.corrections.pycorrect.routines import calibrant_ratio_error
+    rng = np.random.default_rng(0)
+    s0, v0 = 4.0e4, 1.0e4
+    ratios = rng.poisson(s0, 20000) / rng.poisson(v0, 20000)
+    e = calibrant_ratio_error(s0, math.sqrt(s0), v0, math.sqrt(v0))
+    assert abs(e / ratios.std() - 1) < 0.03, (e, ratios.std())
+    e0 = calibrant_ratio_error(s0, math.sqrt(s0), v0, math.sqrt(v0), propagate=False)
+    assert abs(e0 - math.sqrt(s0) / v0) < 1e-15
+
+
 class TestPycorrect(unittest.TestCase):
     """unittest wrapper: one test per function of this module."""
 
@@ -236,6 +250,9 @@ class TestPycorrect(unittest.TestCase):
 
     def test_plate_normalisation(self):
         helpers.quiet(test_plate_normalisation)
+
+    def test_calibrant_error_propagation(self):
+        test_calibrant_error_propagation()
 
 
 if __name__ == "__main__":

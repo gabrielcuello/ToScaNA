@@ -58,7 +58,7 @@ import numpy as np
 
 from .fileio import read_file, DataWriter
 from .ndplib import atcors, mscat
-from .routines import calibration_factor, plate, polyfit, polyval_c
+from .routines import calibrant_ratio_error, calibration_factor, plate, polyfit, polyval_c
 from .state import CorrectState, BKG_OF
 
 PI = math.pi
@@ -613,8 +613,13 @@ def correct_2axis(st: CorrectState, verbose: bool = True, factors=None):
                                                st.calib_ur, st.calib_vr, st.calib_wr, f)
         res["calib_smooth"] = counts[calib].copy()
         factor = calibration_factor(st, calib, f)      # plate: thickness, not t^2
+        # Unsmoothed calibrant (vs = 0): its error enters the ratio.  CORRECT
+        # 2.24 never propagates it (kept with faithful=True); with smoothing
+        # the calibrant is treated as noise-free, as in CORRECT.
+        errors["sample"] = calibrant_ratio_error(counts["sample"], errors["sample"],
+                                                 counts[calib], errors[calib],
+                                                 propagate=(vs == 0 and not f)) * factor
         counts["sample"] = counts["sample"] / counts[calib] * factor
-        errors["sample"] = errors["sample"] / counts[calib] * factor
 
         if st.write_calibration:
             out_writer.append(theta, counts[calib], errors[calib],

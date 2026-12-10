@@ -187,3 +187,18 @@ def calibration_factor(st, calib, faithful=False):
     else:
         num = st.ca_rho * (st.ca_r2 ** power - st.ca_r1 ** power) * st.ca_scat_cs / 4.0 / math.pi
     return num / (st.sa_rho * st.ca_r1 ** power)
+
+
+def calibrant_ratio_error(cs, es, cv, ev, propagate=True):
+    """Error of the ratio I_s / I_v (before the normalisation factor).
+    Python helper.
+
+    propagate=True : e = sqrt(e_s^2 + (I_s e_v / I_v)^2) / I_v  (both measured)
+    propagate=False: e = e_s / I_v, as CORRECT 2.24, which treats the
+                     calibrant as noise-free (right only for a smoothed
+                     calibrant).
+    """
+    cs, es, cv, ev = (np.asarray(a, float) for a in (cs, es, cv, ev))
+    if not propagate:
+        return es / cv
+    return np.sqrt(es ** 2 + (cs * ev / cv) ** 2) / np.abs(cv)

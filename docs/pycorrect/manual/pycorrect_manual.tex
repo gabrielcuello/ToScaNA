@@ -1003,6 +1003,7 @@ During the translation several errors were found in \cor\ 2.24. By default
 10 & TOF vanadium in furnace & furnace error subtracted in quadrature & added \\
 11 & flat plate (\code{PLATE}) & reflection: $A_{c,sc}$ of the back window without the sample on the way out; $2\theta=0$ at normal incidence: $A_{c,c}$ is the sum of the two windows ($\times 2$) & sample and front window in and out, $e^{(\mu_c d+\mu_s t)(b-a)}$; mean of the two windows \\
 12 & normalisation, plate geometry & cylinder factor $n_v R_v^2\sigma_v/(n_s R_s^2)$ used for plates (squared thicknesses): $d\sigma/d\Omega$ multiplied by $t_v/t_s$ (cell: $(t_c+t_s)/t_s$) unless the thicknesses are equal & $n_v t_v\sigma_v/(n_s t_s)$; cell as calibrant $n_c(t_c-t_s)\sigma_c/(n_s t_s)$ \\
+13 & normalisation, unsmoothed calibrant & calibrant error ignored ($e_s/I_v$) & $\sqrt{e_s^2+(I_s e_v/I_v)^2}/I_v$; smoothed calibrant treated as noise-free, as before \\
 \bottomrule
 \end{longtable}
 

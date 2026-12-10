@@ -27,6 +27,7 @@ go to a fresh temporary folder.
 | `i09_tof.py` | issues 9 and 10: TOF range cut, vanadium in furnace | 20 s |
 | `i11_plate.py` | issue 11: plate factors vs numerical slab integral (writes `res_i11_plate.txt`) | 5 s |
 | `i11b_chain.py [t_v]` | plate end to end; `python i11b_chain.py 0.1` shows the thickness-squared normalisation | 5 s |
+| `i12_vanerr.py` | vanadium error propagated into the sample error bars (faithful item 13; 60 replicas) | 1 min |
 | `matrix.py` | end-to-end matrix M1-M9 (writes `res_matrix_cyl.json`) | 5 s |
 | `ch2_run.py <case> [n]` | Chapter 2, case D4, strong, furnace or narrow; report used n = 600000 (writes `res_ch2_<case>.pkl`) | 1 min |
 | `ch2_an.py` | analysis of the four `res_ch2_*.pkl` | 1 s |
