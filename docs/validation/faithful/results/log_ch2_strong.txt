@@ -1,0 +1,5 @@
+MC time 57.84207201004028
+strong   faithful     delta_sa 0.7961 delta_va 0.1162 | dcs err mean +54.73%  min +29.73%  max +95.44%  (low 2-30: +64.81%, high 100-135: +44.12%)
+strong   fixed        delta_sa 0.7771 delta_va 0.1154 | dcs err mean +56.46%  min +30.48%  max +97.96%  (low 2-30: +66.52%, high 100-135: +45.86%)
+strong   fixed+MCAMS  delta_sa 1.3640 delta_va 0.1183 | dcs err mean -1.87%  min -2.69%  max -1.43%  (low 2-30: -2.12%, high 100-135: -1.57%)
+MCAMS truth: delta_sa 1.2250-1.4783  delta_va 0.1215-0.1218

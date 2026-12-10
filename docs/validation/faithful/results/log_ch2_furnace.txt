@@ -1,0 +1,5 @@
+MC time 62.72526788711548
+furnace  faithful     delta_sa 0.4860 delta_va 0.1210 | dcs err mean +13.07%  min +6.38%  max +21.39%  (low 2-30: +13.74%, high 100-135: +11.48%)
+furnace  fixed        delta_sa 0.4818 delta_va 0.1200 | dcs err mean +13.35%  min +6.46%  max +21.83%  (low 2-30: +14.02%, high 100-135: +11.77%)
+furnace  fixed+MCAMS  delta_sa 0.6362 delta_va 0.1244 | dcs err mean -0.77%  min -0.95%  max -0.61%  (low 2-30: -0.88%, high 100-135: -0.65%)
+MCAMS truth: delta_sa 0.6165-0.6543  delta_va 0.1269-0.1273
