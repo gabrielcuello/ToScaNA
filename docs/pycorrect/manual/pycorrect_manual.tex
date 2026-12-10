@@ -776,7 +776,9 @@ sample sample.dat 0.2 /density=0.0913  ! sample thickness 0.2 cm
 container can.dat 0.3 /type=v          ! total thickness (walls + sample)
 vanadium vanadium.dat 0.2 /smoothing=4 ! vanadium plate 0.2 cm
 \end{com}
-Multiple scattering is not corrected in plate geometry.
+Multiple scattering is not corrected in plate geometry. The calibrant normalisation
+uses the thickness ratio $t_v/t_s$ (cell as calibrant: $(t_c-t_s)/t_s$); \cor\ 2.24
+used squared thicknesses (item 12 of Chapter~\ref{chap:faithful}).
 
 \section{Low-angle correction}
 
@@ -1000,6 +1002,7 @@ During the translation several errors were found in \cor\ 2.24. By default
 9 & TOF wavelength cut & errors replaced by counts, $x$ not shifted & errors kept, $x$ shifted \\
 10 & TOF vanadium in furnace & furnace error subtracted in quadrature & added \\
 11 & flat plate (\code{PLATE}) & reflection: $A_{c,sc}$ of the back window without the sample on the way out; $2\theta=0$ at normal incidence: $A_{c,c}$ is the sum of the two windows ($\times 2$) & sample and front window in and out, $e^{(\mu_c d+\mu_s t)(b-a)}$; mean of the two windows \\
+12 & normalisation, plate geometry & cylinder factor $n_v R_v^2\sigma_v/(n_s R_s^2)$ used for plates (squared thicknesses): $d\sigma/d\Omega$ multiplied by $t_v/t_s$ (cell: $(t_c+t_s)/t_s$) unless the thicknesses are equal & $n_v t_v\sigma_v/(n_s t_s)$; cell as calibrant $n_c(t_c-t_s)\sigma_c/(n_s t_s)$ \\
 \bottomrule
 \end{longtable}
 

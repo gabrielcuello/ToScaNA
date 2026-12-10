@@ -58,7 +58,7 @@ import numpy as np
 
 from .fileio import read_file, DataWriter
 from .ndplib import atcors, mscat
-from .routines import plate, polyfit, polyval_c
+from .routines import calibration_factor, plate, polyfit, polyval_c
 from .state import CorrectState, BKG_OF
 
 PI = math.pi
@@ -612,11 +612,7 @@ def correct_2axis(st: CorrectState, verbose: bool = True, factors=None):
             counts[calib] = smooth_vanadium_sg(theta, counts[calib], vs, lam,
                                                st.calib_ur, st.calib_vr, st.calib_wr, f)
         res["calib_smooth"] = counts[calib].copy()
-        if calib == "vanadium":
-            factor = st.va_rho * st.va_r ** 2 * p["va_b2"] / (st.sa_rho * st.ca_r1 ** 2)
-        else:
-            factor = (st.ca_rho * (st.ca_r2 ** 2 - st.ca_r1 ** 2) * p["ca_b2"]
-                      / (st.sa_rho * st.ca_r1 ** 2))
+        factor = calibration_factor(st, calib, f)      # plate: thickness, not t^2
         counts["sample"] = counts["sample"] / counts[calib] * factor
         errors["sample"] = errors["sample"] / counts[calib] * factor
 

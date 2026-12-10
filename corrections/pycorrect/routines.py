@@ -162,3 +162,28 @@ def plate(rad, phiang, sa_t, ca_t, sa_mu, ca_mu, faithful=False):
             acsc = (acsc1 + acsc2) / 2
             acc = (e(-ca_mu * ca_d * (a + b)) + e(-2 * ca_mu * ca_d * b)) * f_c / 2
     return assc, acc, acsc
+
+
+def calibration_factor(st, calib, faithful=False):
+    """Normalisation factor (calibrant scattering volume x sigma/4pi) / (sample
+    volume) used after dividing the sample by the calibrant.  Python helper
+    (the Fortran writes the cylinder expression inline in CORRECT_2AXIS and
+    CORRECT_TOF).
+
+    Cylinder: scattering volume per unit height ~ R^2 (pi cancels):
+        vanadium : n_v R_v^2 sigma_v/4pi / (n_s R_s^2)
+        can      : n_c (R2^2 - R1^2) sigma_c/4pi / (n_s R1^2)
+    Plate: volume per unit illuminated area ~ thickness t:
+        vanadium : n_v t_v sigma_v/4pi / (n_s t_s)
+        can      : n_c (t_total - t_s) sigma_c/4pi / (n_s t_s)
+    CORRECT 2.24 uses the cylinder expression for plates too, i.e. squared
+    thicknesses (wrong by t_v/t_s unless the thicknesses are equal); this is
+    reproduced only with faithful=True.
+    """
+    plate = st.geometry == "PLATE" and not faithful
+    power = 1 if plate else 2
+    if calib == "vanadium":
+        num = st.va_rho * st.va_r ** power * st.va_scat_cs / 4.0 / math.pi
+    else:
+        num = st.ca_rho * (st.ca_r2 ** power - st.ca_r1 ** power) * st.ca_scat_cs / 4.0 / math.pi
+    return num / (st.sa_rho * st.ca_r1 ** power)

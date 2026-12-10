@@ -45,7 +45,7 @@ import numpy as np
 from .fileio import read_file, DataWriter
 from .harwell import lsq_cubic_spline
 from .ndplib import atcors, mscat
-from .routines import plate, polyfit, polyval_c
+from .routines import calibration_factor, plate, polyfit, polyval_c
 from .state import CorrectState, BKG_OF
 
 PI = math.pi
@@ -260,10 +260,8 @@ def correct_tof(st: CorrectState, verbose: bool = True):
     if st.ca_r2 <= 0:
         st.ca_r2 = st.ca_r1
     ca_smu, ca_amu = st.ca_scat_cs * st.ca_rho, st.ca_abs_cs * st.ca_rho
-    ca_b2 = st.ca_scat_cs / 4 / PI
     fu_smu, fu_amu = st.fu_scat_cs * st.fu_rho, st.fu_abs_cs * st.fu_rho
     va_smu, va_amu = st.va_scat_cs * st.va_rho, st.va_abs_cs * st.va_rho
-    va_b2 = st.va_scat_cs / 4 / PI
     ftot = sum(s.fraction for s in st.species) or 1.0
     frac = [s.fraction / ftot for s in st.species]
     sa_scat = sum(fr * s.scatt_cs for fr, s in zip(frac, st.species))
@@ -456,10 +454,9 @@ def correct_tof(st: CorrectState, verbose: bool = True):
         if calib == "vanadium":
             if st.vanadium_smoothing == 1:
                 counts[calib] = spline_smooth(xdata if not f else xdata[:npts], counts[calib], 20)
-            factor = st.va_rho * st.va_r ** 2 * va_b2 / (st.sa_rho * st.ca_r1 ** 2)
         else:
             counts[calib] = spline_smooth(xdata if not f else xdata[:npts], counts[calib], 20)
-            factor = st.ca_rho * (st.ca_r2 ** 2 - st.ca_r1 ** 2) * ca_b2 / (st.sa_rho * st.ca_r1 ** 2)
+        factor = calibration_factor(st, calib, f)      # plate: thickness, not t^2
         res["calib_smooth"] = counts[calib].copy()
         counts["sample"] = counts["sample"] / counts[calib] * factor
         errors["sample"] = errors["sample"] / counts[calib] * factor

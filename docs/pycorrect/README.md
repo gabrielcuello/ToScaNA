@@ -150,6 +150,7 @@ original numbers.
 | 9 | TOF wavelength cut | `errors = counts`, x not shifted | errors kept, x shifted |
 | 10 | TOF vanadium in furnace | furnace error subtracted in quadrature | added |
 | 11 | `PLATE` (flat plate) | reflection geometry: A_c,sc of the back window omits the sample on the way out (0.82 instead of 0.61 for 2 mm Ni in V windows at 110°); 2θ = 0 at normal incidence: A_c,c is the sum of the two windows, not the mean (×2) | `e^{(μ_c d + μ_s t)(b−a)}` for the back window; mean of the two windows |
+| 12 | normalisation, plate geometry | calibrant factor n_v R_v² σ_v / (n_s R_s²) also for plates, i.e. squared thicknesses: dσ/dΩ multiplied by t_v/t_s (vanadium) or (t_c+t_s)/t_s (cell as calibrant) unless the thicknesses are equal | n_v t_v σ_v / (n_s t_s); cell: n_c (t_c − t_s) σ_c / (n_s t_s) (`routines.calibration_factor`) |
 
 Always fixed, because garbage cannot be reproduced:
 

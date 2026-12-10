@@ -158,6 +158,64 @@ def test_plate_factors():
     assert plate(tt, 0.0, t, t + 2 * d, ms, mc, faithful=True)[2] > ac + 0.1
 
 
+def _plate_roundtrip(t_s, t_v, with_vanadium, faithful=False):
+    """Flat cell (V windows) in transmission at normal incidence, calibrated by
+    a V plate of thickness t_v or by the empty cell. Returns max relative error
+    of dsigma/dOmega against the input (multiple scattering is not modelled,
+    as pycorrect does not correct it for plates)."""
+    from toscana.corrections.pycorrect import plate
+    tmp = tempfile.mkdtemp()
+    lam, d = 0.5, 0.02                                   # windows 0.2 mm each
+    theta = np.arange(5.0, 80.0, 0.5)
+    q = 4 * math.pi / lam * np.sin(np.radians(theta) / 2)
+    sa_rho, sa_s, sa_a = 0.05, 2.171, 0.171             # Si
+    va_rho, va_s, va_a = 0.0722, 4.95, 5.08
+    tmu = lambda rho, s, a: rho * (s + a * lam / 1.798)
+    ms, mc = tmu(sa_rho, sa_s, sa_a), tmu(va_rho, va_s, va_a)
+    dcs = sa_s / 4 / math.pi * (1 + 0.3 * np.sin(2.5 * q) * np.exp(-0.1 * q))
+    A = np.array([plate(math.radians(x), 0.0, t_s, t_s + 2 * d, ms, mc) for x in theta]).T
+    Av = np.array([plate(math.radians(x), 0.0, t_v, 0.0, mc, 0.0)[0] for x in theta])
+    I_s = sa_rho * t_s * dcs                             # per unit area and flux
+    I_c = va_rho * 2 * d * va_s / 4 / math.pi
+    data = {"sam": A[0] * I_s + A[2] * I_c, "can": A[1] * I_c + 0 * theta}
+    if with_vanadium:
+        data["van"] = Av * va_rho * t_v * va_s / 4 / math.pi
+    for name, y in data.items():
+        with DataWriter(os.path.join(tmp, name + ".dat")) as w:
+            w.append(theta, y, np.sqrt(np.abs(y)) * 1e-3, title=name, fnx="Angle")
+    van = f"vanadium van.dat {t_v} /smoothing=0\n" if with_vanadium else ""
+    with open(os.path.join(tmp, "run.com"), "w") as fh:
+        fh.write(f"""instrument d4
+wavelength {lam}
+faithful {'on' if faithful else 'off'}
+geometry plate 0
+sample sam.dat {t_s} /density={sa_rho}
+component 1 si
+container can.dat {t_s + 2 * d:.4f} /type=v
+{van}spectrum 1
+output out.dat
+execute /nolist
+""")
+    c = Correct(verbose=False, ask=False)
+    cwd = os.getcwd()
+    os.chdir(tmp)
+    try:
+        c.run_file("run.com")
+    finally:
+        os.chdir(cwd)
+    return float(np.max(np.abs(c.results[0]["dcs"] / dcs - 1)))
+
+
+def test_plate_normalisation():
+    """Plate geometry: the calibrant factor scales with the thickness ratio
+    t_v/t_s (and t_walls/t_s for the empty cell), not with its square."""
+    assert _plate_roundtrip(0.2, 0.1, True) < 5e-3            # V plate thinner
+    assert _plate_roundtrip(0.2, 0.2, True) < 5e-3
+    assert _plate_roundtrip(0.2, 0.1, False) < 5e-3           # cell as calibrant
+    # CORRECT 2.24 used (t_v/t_s)^2: a factor 2 off for t_v = t_s/2
+    assert abs(_plate_roundtrip(0.2, 0.1, True, faithful=True) - 0.5) < 5e-3
+
+
 class TestPycorrect(unittest.TestCase):
     """unittest wrapper: one test per function of this module."""
 
@@ -175,6 +233,9 @@ class TestPycorrect(unittest.TestCase):
 
     def test_plate_factors(self):
         test_plate_factors()
+
+    def test_plate_normalisation(self):
+        helpers.quiet(test_plate_normalisation)
 
 
 if __name__ == "__main__":
