@@ -32,6 +32,20 @@ go to a fresh temporary folder.
 | `ch2_run.py <case> [n]` | Chapter 2, case D4, strong, furnace or narrow; report used n = 600000 (writes `res_ch2_<case>.pkl`) | 1 min |
 | `ch2_an.py` | analysis of the four `res_ch2_*.pkl` | 1 s |
 | `ch2_can.py` | MCAMS delta of empty cans | 30 s |
+| `rec_scan.py` | missing delta of the analytic model against mu_s R (writes `results/res_rec_scan.txt`) | 3 min |
 
 `results/` holds the outputs used in the report (`log_ch2_*.txt` are the
 console outputs of `ch2_run.py`).
+
+## LaTeX report
+
+`report/` holds the LaTeX version of the report (*CORRECT, pycorrect and
+MCAMS*, December 2026): Part I CORRECT 2.24 vs pycorrect (thirteen issues),
+Part II pycorrect vs MCAMS (limits of the analytic model, geometries), Part III
+recommendations for D4. Build it with
+
+    python ch2_run.py D4 600000      # and strong, furnace, narrow (res_ch2_*.pkl)
+    cd report && python make_figures.py all && latexmk -pdf main.tex
+
+Five figures are taken from `docs/validation/figures` (earlier pycorrect/MCAMS
+study).

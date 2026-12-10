@@ -1,0 +1,1404 @@
+% =========================================================================
+%  CORRECT, pycorrect and MCAMS - validation report (December 2026)
+%  Part I   CORRECT 2.24 (pycorrect faithful=True) vs pycorrect (faithful=False)
+%  Part II  pycorrect vs MCAMS: limits of the analytic model, geometries
+%  Part III Recommendations for attenuation and multiple-scattering
+%           corrections of D4 experiments
+%  Compile with:  latexmk -pdf main.tex
+%  Figures:       python make_figures.py all   (needs ../res_ch2_*.pkl, see
+%                 ../README.md; figures of ../../figures come from
+%                 ../../compare_pycorrect_mcams.py and compare_vertical_extent.py)
+% =========================================================================
+\documentclass[11pt,a4paper]{report}
+\input{preamble}
+
+\begin{document}
+
+% ---------------------------------------------------------------- title
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{2.5cm}
+{\color{accent}\rule{\linewidth}{2pt}}\par\vspace{0.6cm}
+{\fontsize{26}{32}\selectfont\bfseries\cor, \pyc\ \normalfont and\ \bfseries\mcams}\par\vspace{0.4cm}
+{\LARGE Attenuation and multiple-scattering corrections\\[2pt] for neutron diffraction on D4}\par\vspace{0.3cm}
+{\Large\color{ink2} What \cor\ 2.24 gets wrong, how \pyc\ fixes it,
+what the analytic model cannot do, and how to correct a D4 experiment}\par
+\vspace{0.6cm}{\color{accent}\rule{\linewidth}{2pt}}\par
+\vspace{1.5cm}
+{\Large Validation report}\par
+\vfill
+\begin{tikzpicture}
+  \fill[noteback] (0,0) rectangle (\linewidth,2.6);
+  \node[anchor=north west,text width=0.95\linewidth,align=left] at (0.3,2.4) {
+  \small Gabriel Cuello, with Claude (Anthropic).\\[3pt]
+  Codes: \cor\ 2.24 (represented by \pyc\ with \code{faithful=True}),
+  \pyc\ (\code{faithful=False}) and \mcams\ 2.4, all in ToScaNA.\\[3pt]
+  Scripts and raw outputs: \file{docs/validation/faithful/} of the ToScaNA repository.\\[3pt]
+  \pyc\ state: commit \file{5086795} (plate normalisation and calibrant error fixed).};
+\end{tikzpicture}
+\vspace{1cm}
+{\small\color{ink2}December 2026}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+% =========================================================================
+\chapter*{Executive summary}
+\addcontentsline{toc}{chapter}{Executive summary}
+\markboth{Executive summary}{}
+% =========================================================================
+
+This report answers three questions about the data reduction of neutron
+diffraction experiments on D4 (ILL).
+
+\begin{enumerate}
+  \item \textbf{Is \pyc\ right where it departs from \cor\ 2.24?} \pyc\ is a
+        line-by-line Python translation of the Fortran \cor\ 2.24. Its switch
+        \faith\ reproduces \cor, errors included; with \fixed\ (the default)
+        thirteen errors are removed. Every one of them was tested against a
+        reference that comes from neither mode. In \emph{every} test \fixed\
+        reproduced the reference and \faith\ did not.
+  \item \textbf{What does the analytic model of both codes miss, and what does
+        \mcams\ add?} Both modes share the same physics: Paalman \& Pings
+        factors for an infinite cylinder or plate, and a Blech \& Averbach
+        estimate of multiple scattering extended by an empirical series. The
+        Monte Carlo code \mcams\ follows the neutrons through the real sample.
+        For a standard D4 sample the analytic multiple scattering is
+        $0.12$--$0.16\,\ssf$ too small; with \mcams\ factors the residual is
+        below $0.01\,\ssf$.
+  \item \textbf{How should a D4 experiment be corrected?} Part~III gives a
+        decision rule based on $\mu_sR$ and on the geometry, and a recipe for
+        twelve typical cases.
+\end{enumerate}
+
+\begin{note}[Part I in one table: CORRECT 2.24 against pycorrect]\hfill\par
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.2cm}@{}}
+\toprule
+Situation & \cor\ 2.24 & \pyc \\
+\midrule
+Any cylinder (table lookup of $\delta_2$) & $\delta_2$ up to 3.7\% too large; $\dcs$ biased by up to $-1.8\%$ & within 0.1\% \\
+Low-angle correction, two qualifiers & $\dcs$ below 6$^\circ$ off by up to 1940\% & 1.2\% (method limit) \\
+Empty can as calibrant & $-2.5\%$ (silica), $-0.6\%$ (TiZr) & $-0.07\%$, $-0.03\%$ \\
+Flat cell in reflection & $A_{c,sc}=0.82$ instead of 0.61; $\dcs$ $-2\%$ mean, $-6\%$ worst & exact; $-0.06\%$ \\
+Flat plate, $t_v\neq t_s$ & $\dcs$ multiplied by $t_v/t_s$ ($-50\%$ for $t_v=t_s/2$) & 0.03\% \\
+V Bragg peak at the first angle (SG smoothing) & vanadium off by 40\% & 4\% \\
+Partly filled can, $f=0.5$ & error bars $\times0.50$ & $\times1.00$ \\
+Unsmoothed vanadium & error bars $\times0.50$ & $\times1.02$ \\
+TOF with range cut / V in furnace & error bars $\times70$--$120$ / zero & $\times0.9$--$1.0$ \\
+\texttt{placzek diatomic} & $\omega$ never read (0/0 in Fortran) & Powles term applied \\
+\bottomrule
+\end{tabularx}
+\end{note}
+
+\begin{note}[Part II in one paragraph: pycorrect against MCAMS]
+The errors that separate the two analytic modes are small for the standard
+D4 case (0.3\%), and much smaller than the error they share. The empirical
+series that extends the double-scattering ratio to all orders underestimates
+the higher orders. For Ni in a V can ($\mu R=0.54$) both modes give
+$\delta\approx0.48$; \mcams\ gives 0.62--0.65, and $\dcs$ comes out
+$+6.5\%$ to $+23\%$ too high, with a slope over the angular range. The
+analytic model also ignores the angle dependence of $\delta$, the real sample
+height, the furnace factors between $0^\circ$, $90^\circ$ and $180^\circ$
+(errors up to 5--9\%), narrow beams (1--5\%), the multiple scattering of flat
+plates ($\delta\approx0.55$ for a 2~mm Ni cell, set to 0) and every geometry
+that is not a solid cylinder in at most one can and one furnace: hollow
+samples, several shields, discs, spheres, partial fills with the can bottom in
+the beam, tilted plates with multiple scattering.
+\end{note}
+
+\begin{note}[Part III in one rule]
+Use \pyc\ with \fixed\ always. Compute $\mu_sR$ of the sample. If
+$\mu_sR\lesssim0.1$ and the set-up is a solid cylinder in a V can, \pyc\ alone
+is accurate to $0.005\,\ssf$. Otherwise, and always for furnaces with more than
+one shield, narrow beams, partial fills, flat plates and samples taller than
+the beam, compute the factors and $\delta$ with \mcams\ and apply them through
+the \pyc\ chain (\bcode{correct_2axis(..., factors=...)}).
+\end{note}
+
+% =========================================================================
+\chapter{Introduction}
+% =========================================================================
+
+\section{The three ways to correct the data}
+
+A diffraction measurement on D4 gives the counts of the sample in its
+container (and sample environment), of the empty container, of the empty
+environment, and of a vanadium rod. The differential cross section
+$\dcs(2\theta)$ of the sample is obtained by removing the container and
+environment contributions, correcting for attenuation and multiple scattering,
+normalising to vanadium and, for liquids and amorphous samples, subtracting the
+inelasticity (Placzek) correction. This report compares three ways of doing the
+attenuation and multiple-scattering steps.
+
+\begin{description}
+  \item[\cor\ 2.24] The Fortran program used at the ILL for about 25 years. It
+        computes the Paalman \& Pings factors by numerical integration over the
+        cross-section of an infinite cylinder (\code{ATCORS}) or with closed
+        formulas for an infinite plate (\code{PLATE}), and the multiple
+        scattering with the Blech \& Averbach table of the double-to-single
+        scattering ratio $\delta_2$, extended to higher orders by an empirical
+        series (\code{MSCAT}). In this report it is represented by \pyc\ with
+        \faith\ (Section~\ref{sec:faithful}).
+  \item[\pyc] The Python translation of \cor\ 2.24 in ToScaNA, with the same
+        command language and the same physical model. With \fixed, the default,
+        the coding errors of the Fortran are removed. Nothing else changes.
+  \item[\mcams] The Monte Carlo code of ToScaNA (Monte Carlo Attenuation and
+        Multiple Scattering). It follows neutron trajectories through a sample
+        made of layers (slab, disc, concentric cylinders, concentric spheres),
+        each with its own material and its own vertical extent, with a beam of
+        finite size and arbitrary profile, to all orders of scattering. It
+        produces the same quantities as \pyc\ ($A_{s,sch}$, $A_{c,sch}$,
+        $A_{c,ch}$, \dots, $\delta$), which are then used in the \pyc\
+        subtraction and normalisation chain.
+\end{description}
+
+The order of the report follows the order of improvement. Part~I removes the
+coding errors (\cor\ $\to$ \pyc). Part~II replaces the analytic model by the
+Monte Carlo (\pyc\ $\to$ \pyc\ + \mcams). Part~III turns the results into
+recommendations for typical D4 experiments.
+
+\section{\texorpdfstring{The \code{faithful} switch}{The faithful switch}}
+\label{sec:faithful}
+
+\pyc\ was written to reproduce \cor\ 2.24 number for number, so that old
+results can be regenerated. During the translation every place where the
+Fortran contradicts its own formulas was marked, and the switch
+\code{faithful} selects between the original behaviour (\faith) and the
+corrected one (\fixed). The list is documented in the \pyc\ README and in the
+manual (chapter \emph{The faithful switch}); it has thirteen entries since
+December 2026. Four further defects produce undefined values in the Fortran
+(an undefined array written to a file, a factor read before it is computed,
+$0/0$, a call to an unimplemented file format). \pyc\ fixes them in both modes,
+because undefined values cannot be reproduced.
+
+\begin{warn}[Caveat]
+\cor\ 2.24 itself was not compiled for this study: \faith\ stands for it. The
+translation is line by line and has round-trip tests, but a run of the
+original binary on the inputs M1 and P1 of Table~\ref{tab:configs} would close
+this gap and is recommended before the report circulates outside the group.
+\end{warn}
+
+\section{How the tests are built}
+
+A test convinces only if its reference does not come from either of the codes
+being compared. Each test uses one of five independent references.
+
+\begin{description}
+  \item[Forward model with known truth.] The raw spectra of sample, can,
+        furnace and vanadium are \emph{generated} from a chosen $\dcs$ with the
+        scattering equations that \cor\ inverts:
+        \begin{gather}
+          I_{sch} = A_{s,sch}\,I_s(1+\delta) + A_{c,sch}\,I_c + A_{h,sch}\,I_h,\\
+          I_{ch} = A_{c,ch}\,I_c + A_{h,ch}\,I_h,\qquad
+          I_v = A_v\,(1+\delta_v)\,I_{v0},
+        \end{gather}
+        with the Paalman \& Pings factors evaluated exactly at every angle and
+        $\delta$ from a bicubic spline through the Blech \& Averbach table at
+        the exact $(\mu R, R/H)$. Correcting these spectra must give back the
+        input $\dcs$.
+  \item[Numerical slab integral.] For flat plates, the attenuation is
+        integrated numerically over the depth of each layer, without any of
+        the closed formulas of \code{PLATE}.
+  \item[Poisson replicas.] Each configuration is generated 40--80 times with
+        Poisson noise and corrected each time. The reported error bars must
+        equal the scatter of the corrected values: the ratio
+        \emph{reported/real} must be 1.
+  \item[Analytic formulas.] The low-angle straight line, the Powles diatomic
+        Placzek term and the positions of the vanadium Bragg peaks.
+  \item[\mcams] (Part~II): Monte Carlo with all scattering orders, the real
+        sample height and beam profile. \mcams\ reproduces the Blech \&
+        Averbach $\delta_2$ table within 1\% up to $\mu R=1$, and an
+        independent direct-sampling code reproduces its attenuation factors
+        within 0.03\%.
+\end{description}
+
+\begin{table}[ht]
+\centering\small
+\caption{Sample configurations. $\lambda=0.5$~\AA\ unless stated. $\rho$ in atoms/\AA$^3$, lengths in cm.}
+\label{tab:configs}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{5.4cm}@{}}
+\toprule
+Id & Configuration & Geometry \\
+\midrule
+M1 & Ni powder ($\rho=0.0913$) in V can, V rod calibrant (standard D4 run) & $R=0.30/0.32$, beam $1.5\times5.0$ \\
+M2 & as M1, shorter beam & $H=3.25$, $R_2/H=0.098$ \\
+M3 & Si, weak scatterer & $R=0.30/0.32$, $H=3.3$ \\
+M4 & strong scatterer ($\sigma_s=40$~b, $\mu R_s=1.0$) & $R=0.25/0.27$, $H=2.76$ \\
+M5 & strong absorber ($\sigma_a=60$~b, $\mu R_a\approx0.9$) & $R=0.30/0.32$, $H=3.25$ \\
+M6 & M1 inside a V furnace & furnace $R=1.00/1.04$ \\
+M7 & M1, can filled to 60\% & $f=0.6$ \\
+M8, M9 & Si in silica / TiZr can, can as calibrant & $R=0.30/0.35$, $H=5$ \\
+P1--P3 & 2~mm Ni in a V flat cell (0.2~mm windows): reflection, transmission, plate at $-45^\circ$ & plate \\
+T1, T2 & Ni in V can, time of flight, range 0.3--2.5~\AA, vanadium alone or in a furnace & $\lambda=0.1$--3.0~\AA, detector at $40^\circ$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =========================================================================
+\part{CORRECT 2.24 against pycorrect}
+% =========================================================================
+
+% =========================================================================
+\chapter{The thirteen differences}
+\label{chap:issues}
+% =========================================================================
+
+Each section below has the same four parts: what \cor\ does, why it is an
+error and not a choice of method, what \pyc\ does instead, and the test that
+decides between the two. Issues 1, 2, 3, 6, 9, 11 and 12 change $\dcs$ itself.
+Issues 4, 5, 7, 10 and 13 change the error bars or the noise, and issue 8 makes
+an option inactive. The numbering follows the \pyc\ manual.
+
+% -------------------------------------------------------------------------
+\section{Issue 1. Multiple scattering: the interpolation in \texorpdfstring{$R/H$}{R/H} is lost}
+\label{sec:i1}
+
+\what \code{MSCAT} interpolates $\delta_2(\mu R,R/H)$ in the table
+\file{doublescattering.dat}. It computes \code{d1} on the $R/H$ column below
+the true value and \code{d2} on the column above, and then combines them as
+\begin{center}
+\code{del = d1 + (d1-d1)*(...)}
+\end{center}
+The second term is always zero: the interpolation in $R/H$ never happens, and
+the value of the lower column is used. The search for the column also stops one
+node low, so that at $R/H=0.15$ exactly \cor\ uses the column $R/H=0.10$.
+
+\why The routine computes \code{d2} and never uses it; \code{d1-d1} only makes
+sense as a typing error for \code{d2-d1}. Because $\delta_2$ always decreases
+with $R/H$, the error always has the same sign: $\delta$ is always too large.
+
+\fix Bilinear interpolation in $(\mu R, R/H)$, as the routine intends.
+
+\test The reference is a bicubic spline through the same table, evaluated at
+the exact point (Figure~\ref{fig:delta2}). Over $R/H=0.05$--1.0, \cor\ is off by
+up to 2.5\% ($\mu R=0.5$) and 1.7\% ($\mu R=1$); bilinear interpolation is
+within 0.025\%. The error of \cor\ grows from 0 to 2.5\% across each interval of
+the table and falls back to 0 at the next node: it depends on where $R/H$ falls
+between nodes, not on the physics.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{f01_delta2_staircase.pdf}
+  \caption{Issue 1. (a) $\delta_2$ of a pure scatterer against $R/H$ for
+  $\mu R=0.5$ and 1: \cor\ follows a staircase, \pyc\ the table. (b) Relative
+  error against the bicubic reference (zoom on $R/H<0.42$). The sawtooth repeats
+  over the whole table.}
+  \label{fig:delta2}
+\end{figure}
+
+The staircase makes the result depend on the beam height in a way that the
+physics does not (Figure~\ref{fig:beamheight}, Table~\ref{tab:beamheight}). A
+change of 0.2~mm in the beam height moves $\delta$ of \cor\ by 3.2\%, while the
+true $\delta$ moves by 0.04\%.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.68\linewidth]{f02_delta_vs_beam_height.pdf}
+  \caption{Issue 1 seen by the user: $\delta$ as a function of the beam height
+  for the Ni sample ($R_2=0.32$~cm, $\mu R=0.525$). Each jump of \cor\ is a node
+  of the table.}
+  \label{fig:beamheight}
+\end{figure}
+
+\begin{table}[ht]
+\centering\small
+\caption{Issue 1: $\delta$ of Ni in a V can for four beam heights.}
+\label{tab:beamheight}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+Beam height (cm) & $R_2/H$ & $\delta$ \cor & $\delta$ \pyc & $\delta$ reference \\
+\midrule
+3.19 & 0.1003 & 0.4711 & 0.4710 & 0.4714 \\
+3.21 & 0.0997 & 0.4860 & 0.4712 & 0.4716 \\
+3.30 & 0.0970 & 0.4860 & 0.4720 & 0.4724 \\
+5.00 & 0.0640 & 0.4860 & 0.4818 & 0.4821 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+End to end, with every other ingredient exact, issue 1 alone biases $\dcs$ by
+$-0.3\%$ for the standard run (M1), $-0.9\%$ at $R_2/H=0.098$ (M2) and $-1.8\%$
+on average ($-2.6\%$ worst) for the strong scatterer (M4). \pyc\ stays within
+0.1\% in all three.
+
+% -------------------------------------------------------------------------
+\section{Issue 2. Empty can as calibrant: arguments in the wrong order}
+
+\what Without vanadium, the empty can is the calibrant, and its multiple
+scattering is computed with \code{MSCAT(r, h, smu, amu)}. The interface is
+\code{MSCAT(R, H, TMU, SMU)}: total attenuation first, then scattering. \cor\
+therefore takes $\mu_s$ as the total and $\mu_a$ as the scattering coefficient.
+
+\why $\mu R$ is computed without absorption, and the factor that must be
+$\mu_s/\mu_t\leq1$ becomes $\mu_a/\mu_s$: 1.03 for V (above 1, which no
+material can have), 0.83 for TiZr and 0.016 for silica. For a silica can
+almost all the multiple scattering of the calibrant is lost. The time-of-flight
+branch of \cor\ passes the same arguments in the right order.
+
+\fix \code{MSCAT(r, h, mu_t, mu_s)}, as for the vanadium rod.
+
+\test Forward model, Si sample in an empty can used as calibrant,
+$R=0.30/0.35$~cm, $H=5$~cm (M8, M9):
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{$\delta_c$} & \multicolumn{2}{c}{$\dcs$ error} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+Can & \cor & \pyc & reference & \cor & \pyc \\
+\midrule
+V      & 0.0399 & 0.0382 & 0.0385 & $+0.08\%$ & $+0.03\%$ \\
+TiZr   & 0.0232 & 0.0277 & 0.0282 & $-0.59\%$ & $-0.03\%$ \\
+silica & 0.0004 & 0.0234 & 0.0241 & $-2.54\%$ & $-0.07\%$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+For V the error is hidden by chance, because $\sigma_a\approx\sigma_s$. For
+the other cans it is a direct normalisation error of the final result.
+
+% -------------------------------------------------------------------------
+\section{Issue 3. Low-angle correction: operator precedence}
+
+\what Below $\theta_2$ the tail of the direct beam is estimated as the excess
+of the summed counts over a straight line fitted between $\theta_3$ and
+$\theta_4$. The sum runs over the \code{nfit} spectra selected by the
+qualifiers \code{/furnace /container /vanadium /background}, and the excess
+per spectrum is subtracted from each measurement. \cor\ writes
+\begin{center}\code{diff - c1 - c2*theta/nfit}\end{center}
+so the division applies only to the slope.
+
+\why The intended quantity is the mean excess per spectrum,
+\code{(diff - c1 - c2*theta)/nfit}. With one qualifier the two expressions are
+equal, so the error is invisible in the usual case. With two or more, \cor\
+subtracts from each spectrum the full summed counts minus part of the line,
+several times the real tail.
+
+\fix \code{(diff - c1 - c2*theta)/nfit}. The \code{/background} error is
+also taken from the background file (\cor\ takes it from the furnace file).
+
+\test M1 with a direct-beam tail $3000\,e^{-(2\theta-1.5^\circ)/0.7^\circ}$ added
+to every spectrum, \code{low_angle 1.5 6 6 16} (Figure~\ref{fig:lowangle}):
+
+\begin{center}\small
+\begin{tabular}{@{}lcrrrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{\cor} & \pyc \\
+\cmidrule(lr){3-5}\cmidrule(l){6-6}
+Qualifiers & \code{nfit} & at 2$^\circ$ & at 3$^\circ$ & worst, 1.5--6$^\circ$ & worst, 1.5--6$^\circ$ \\
+\midrule
+\code{/container} & 1 & $-1.2\%$ & $-1.1\%$ & 1.2\% & 1.2\% \\
+\code{/vanadium} & 1 & $-1.2\%$ & $-1.2\%$ & 1.3\% & 1.2\% \\
+\code{/container /vanadium} & 2 & $-134\%$ & $-333\%$ & 1940\% & 1.2\% \\
+none applied & -- & $-98\%$ & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{f03_lowangle.pdf}
+  \caption{Issue 3 with \texttt{/container /vanadium}. The shaded band is the
+  corrected range. \cor\ produces a large negative spike, worse than no
+  correction at all; \pyc\ follows the truth to 1.2\%, the limit of the
+  straight-line extrapolation.}
+  \label{fig:lowangle}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\section{Issue 4. Vanadium in the can or furnace: error propagation}
+
+\what For \code{vanadium ... /container} the corrected vanadium is
+$(I_v-r\,I_c)/A$ with $r=A_{c,sch}/A_{c,ch}$, and its error is computed as
+$\sqrt{e_v^2+r\,e_c^2}/A$. With \code{/furnace /container}, the coefficient of
+the furnace in the error is the sum of two terms that are subtracted in the
+value.
+
+\why For $y=a-rb$, $\operatorname{var}(y)=\operatorname{var}(a)+r^2\operatorname{var}(b)$
+with the coefficient used in the value. \cor\ uses $r$ instead of $r^2$, and a
+different coefficient for the furnace.
+
+\fix $r^2e^2$, with the coefficients of the value.
+
+\test 80 Poisson replicas of a V rod ($R=0.3$~cm) in a V can and in a V
+furnace. Reported/real error of the corrected vanadium: can 1.02 (both modes),
+furnace 1.02 / 1.01, can + furnace 1.31 (\cor) / 1.01 (\pyc). The issue
+matters only when the can or furnace counts are comparable to the vanadium
+counts; it is listed for completeness.
+
+% -------------------------------------------------------------------------
+\section{Issue 5. Polynomial vanadium smoothing: errors used as weights}
+
+\what The vanadium is fitted with a polynomial, rejecting points further than
+10, 9, \dots, 3 standard deviations from the fit. The weights passed to the fit
+are the errors $e$: a point with a larger error gets a larger weight.
+
+\why A least-squares fit weights each point by $1/e^2$. Weighting by $e$ gives
+most weight to the least precise points.
+
+\fix Weights $1/e^2$.
+
+\test 40 Poisson replicas of a D4-like vanadium ($2\times10^4$ counts per
+point, 0.125$^\circ$ steps), 4-coefficient polynomial, compared with the known
+smooth curve:
+
+\begin{center}\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{5.6cm}rrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{worst bias} & \multicolumn{2}{c}{rms} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Vanadium & \cor & \pyc & \cor & \pyc \\
+\midrule
+uniform statistics, 8\% or 30\% Bragg peaks & 0.20\% & 0.18\% & 0.12\% & 0.11\% \\
+low angles ($<40^\circ$) counted 10$\times$ longer & 0.04\% & 0.02\% & 0.041\% & 0.034\% \\
+shape the polynomial cannot follow & 30.5\% & 25.5\% & 4.7\% & 3.7\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+With uniform statistics, as in a standard D4 run, both are equivalent. With
+strongly varying statistics the smoothed vanadium of \cor\ is noisier
+(variance $\times1.5$). A second-order effect, but not a choice of method.
+
+% -------------------------------------------------------------------------
+\section{Issue 6. Savitzky--Golay smoothing: Bragg peaks at the edges}
+
+\what Before smoothing, each V Bragg peak is replaced by a parabola. A peak that
+straddles the first (or last) angle cannot be interpolated, so the smoothing
+should start after it. The search loop compares the angle with the
+\emph{near} edge of the peak, which the first point already exceeds, so the
+start never moves; the end has the mirror error.
+
+\why The code exists only to skip edge peaks, and as written it never skips
+anything: the peak stays in the vanadium and is smoothed into it.
+
+\fix Comparison with the \emph{far} edge of the peak: the peak is skipped and
+the ends are extrapolated from clean data.
+
+\test Peak-free vanadium plus V Bragg peaks with the Caglioti widths of the
+calibration defaults, \code{smoothing -5} (Figure~\ref{fig:sg}). At
+$\lambda=0.5$~\AA\ with the data starting at 13.2$^\circ$ (V(110) at
+13.43$^\circ$) the smoothed vanadium of \cor\ is off by 40.3\% in the first
+5$^\circ$, that of \pyc\ by 4.0\% (the extrapolation of the end polynomial,
+identical in both). At $\lambda=1.3$~\AA\ with the data ending at
+131.4$^\circ$: 3.5\% against 1.9\%. An error of 40\% in the vanadium is an error
+of 40\% in $\dcs$ at those angles.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{f04_sg_edge.pdf}
+  \caption{Issue 6. (a) Vanadium with its Bragg peaks, the true incoherent
+  level, and the two smoothed curves near the first angle. (b) Error of the
+  smoothed vanadium.}
+  \label{fig:sg}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\section{Issue 7. Partly filled container: error not propagated}
+
+\what With \code{/fullness=f} the sample counts become
+$(I_{sc}-(1-f)I_c)/f$. The counts are rescaled, the errors are not.
+
+\why Dividing by $f$ multiplies the error by $1/f$, and subtracting the can
+adds its error. The error bars of \cor\ are too small by a factor $f$.
+
+\fix $e=\sqrt{e_{sc}^2+((1-f)\,e_c)^2}/f$.
+
+\test 60 Poisson replicas of M1 with a partly filled can (noise-free vanadium,
+to isolate this step). Reported/real error of $\dcs$:
+$f=0.8$: 0.81 / 1.00; $f=0.5$: 0.50 / 1.00; $f=0.3$: 0.29 / 0.99 (\cor\ /
+\pyc). A user of \cor\ with a half-filled can quotes error bars half as large as
+the real ones, which matters for any fit or reverse Monte Carlo weighted by them.
+
+% -------------------------------------------------------------------------
+\section{\texorpdfstring{Issue 8. \texttt{placzek diatomic}: $\omega$ is never read}{Issue 8. placzek diatomic: omega is never read}}
+
+\what In \code{placzek diatomic 439}, the first parameter is the word
+\code{diatomic}, and \cor\ reads $\omega$ from it: $\omega=0$ always. The Powles
+effective temperature then contains $\beta/\tanh(\beta/2)$ with $\beta=0$, that
+is $0/0$.
+
+\why In the Fortran the diatomic option gives NaN (or a floating-point trap)
+whatever the input. Even with the limit $\beta/\tanh(\beta/2)\to2$ (used by
+\pyc\ in faithful mode, since NaN cannot be reproduced usefully) the result is
+the atomic series. Either way, the diatomic option of \cor\ 2.24 never applied
+the Powles correction.
+
+\fix $\omega$ is read from the second parameter.
+
+\test The parser gives $\omega=0$ with \faith\ and $\omega=439$ with \fixed.
+The missing term, $P(\omega)-P(0)$ in units of $\ssf$ at $\lambda=0.5$~\AA:
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Sample & $\omega$ & 10$^\circ$ & 30$^\circ$ & 60$^\circ$ & 90$^\circ$ & 120$^\circ$ \\
+\midrule
+liquid N$_2$, 77~K & 439 & $-0.0025$ & $-0.0022$ & $-0.0015$ & $-0.0004$ & $+0.0006$ \\
+liquid D$_2$, 20~K & 563 & $-0.0231$ & $-0.0208$ & $-0.0138$ & $-0.0041$ & $+0.0055$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+For light molecular liquids the missing term is 2\% of the self-scattering at
+low angles.
+
+% -------------------------------------------------------------------------
+\section{Issue 9. Time of flight: the range cut copies counts into errors}
+
+\what After cutting the data to the \code{range}, \cor\ writes
+\code{errors(i,isam) = counts(i+imin-1,isam)}: every error becomes the count
+itself. The $x$ array is not shifted, so the spline smoothing of the vanadium
+uses abscissae offset by \code{imin} points.
+
+\why An error equal to the count is a 100\% relative error on every point, which
+no counting statistics gives; the offset $x$ does not belong to the data.
+
+\fix Errors and $x$ are cut like the counts.
+
+\test T1, 40 Poisson replicas, \code{range 0.3 2.5}. Reported/real error:
+\cor\ 73 (raw vanadium) and 122 (spline-smoothed vanadium); \pyc\ 1.02 and
+0.91. The median reported relative error is 158\% in \cor\ and 1.2\% in \pyc.
+
+% -------------------------------------------------------------------------
+\section{Issue 10. Time of flight: furnace error subtracted}
+
+\what The error of the vanadium after furnace subtraction is
+$\sqrt{e_v^2-(r\,e_f)^2}$. \cor\ also uses $A_{h,sch}$ before it has been
+computed for this spectrum.
+
+\why Subtracting two measurements adds their variances. With a minus sign the
+error shrinks, and becomes zero (or imaginary) when the furnace term is larger.
+Reading a factor before it is computed gives the value of the previous spectrum
+or garbage.
+
+\fix $\sqrt{e_v^2+(r\,e_f)^2}$ and the vanadium-in-furnace factor $A_{h,vh}$
+(the uncomputed factor is replaced in both modes).
+
+\test T2 (furnace counts twice the vanadium counts), 40 replicas: \pyc\
+reported/real error 0.99 (minimum 0.77); \cor\ zero error on all 220 points,
+from this issue combined with issue 9.
+
+% -------------------------------------------------------------------------
+\section{Issue 11. Flat plate: wrong path in reflection, doubled factor at \texorpdfstring{$2\theta=0$}{2theta = 0}}
+
+\what For neutrons scattered in the back window in reflection, \cor\ attenuates
+by the sample only on the way in:
+$A_{c,sc}^{\rm back}=e^{\mu_c d(b-a)}\,e^{-\mu_s t a}A_1$. At $2\theta=0$ and
+normal incidence, $A_{c,c}$ is the sum of the two windows instead of their
+mean.
+
+\why In reflection, a neutron scattered in the back window leaves through the
+front face: it crosses the sample and the front window again on the way out,
+and the factor is $e^{(\mu_c d+\mu_s t)(b-a)}A_1$. A transmission factor lies
+between 0 and 1; \cor\ gives $A_{c,c}=1.96$ at $2\theta=0$.
+
+\fix $e^{(\mu_c d+\mu_s t)(b-a)}$ for the back window, and the mean of the two
+windows.
+
+\test 2~mm Ni ($\mu=1.80$~cm$^{-1}$) between 0.2~mm V windows
+($\mu=0.46$~cm$^{-1}$), normal incidence, against the numerical slab integral
+(Figure~\ref{fig:plate}). At 110$^\circ$: reference 0.6062, \cor\ 0.8214, \pyc\
+0.6062. $A_{s,sc}$ agrees to four decimals in the three columns, and \pyc\ also
+agrees with the direct method of \mcams\ to $10^{-4}$. End to end, with a V
+plate of the same thickness:
+
+\begin{center}\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Configuration & $\dcs$ error \cor & $\dcs$ error \pyc \\
+\midrule
+P1 reflection, normal incidence, 95--135$^\circ$ & $-2.0\%$ mean, $-6.2\%$ worst & $-0.06\%$ mean, $-1.2\%$ worst \\
+P2 transmission, normal incidence, 5--80$^\circ$ & $+0.03\%$ & $+0.03\%$ \\
+P3 plate at $-45^\circ$, 60--135$^\circ$ & $-0.9\%$ mean, $-2.2\%$ worst & $+0.01\%$ mean, $+0.3\%$ worst \\
+\bottomrule
+\end{tabular}
+\end{center}
+The error at $2\theta=0$ is cosmetic (a diffractometer does not measure
+there). The reflection error is not: every flat-cell measurement on the
+reflection side is affected. The $\pm1\%$ left near 90$^\circ$ comes from the
+4th-degree polynomial that both modes fit to the factors.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.75\linewidth]{f05_plate_factors.pdf}
+  \caption{Issue 11. $A_{c,sc}$ of a flat V/Ni/V cell at normal incidence.
+  In transmission the three curves coincide; in reflection \cor\ forgets the
+  attenuation of the scattered beam by the sample and the front window.}
+  \label{fig:plate}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\section{Issue 12. Flat plate: vanadium normalisation with squared thicknesses}
+\label{sec:i12}
+
+This error was found during this study, in both modes, and fixed in \pyc\ in
+December 2026 (commit \file{a3f53c8}).
+
+\what After division by the calibrant, the sample is multiplied by
+\begin{equation}
+  \frac{n_v R_v^2\,\sigma_v/4\pi}{n_s R_s^2}
+  \quad\text{(vanadium)},\qquad
+  \frac{n_c (R_2^2-R_1^2)\,\sigma_c/4\pi}{n_s R_1^2}
+  \quad\text{(can as calibrant)},
+\end{equation}
+the ratio of the scattering volumes per unit height of a cylinder. \cor\ uses
+the same expression for \code{geometry plate}, where $R$ are thicknesses.
+
+\why The scattering volume of a plate per unit illuminated area is
+proportional to its thickness $t$, not to $t^2$. With the formula of \cor,
+$\dcs$ is multiplied by $t_v/t_s$ (vanadium) or $(t_c+t_s)/t_s$ (empty cell as
+calibrant). The example of the manual uses a 2~mm sample and a 2~mm vanadium,
+which hides the error.
+
+\fix $n_v t_v\,\sigma_v/(n_s t_s)$, and $n_c(t_c-t_s)\,\sigma_c/(n_s t_s)$ for
+the cell (\bcode{routines.calibration_factor}). Cylinders are unchanged.
+
+\test End-to-end plate runs (Si in a V cell, transmission) with a 2~mm sample
+and vanadium plates of 0.5--4~mm (Figure~\ref{fig:platenorm}). \cor\ follows
+$t_v/t_s$ exactly ($-50\%$ for a 1~mm vanadium); \pyc\ is within 0.4\% for every
+thickness. With the empty cell as calibrant ($t_c=2.4$~mm), \cor\ gives
+$+121\%$, \pyc\ 0.4\%. Regression test: \bcode{test_plate_normalisation}.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.62\linewidth]{f06_plate_normalisation.pdf}
+  \caption{Issue 12. Mean ratio of the obtained to the true $\dcs$ for a 2~mm
+  plate normalised to vanadium plates of different thicknesses.}
+  \label{fig:platenorm}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\section{Issue 13. Unsmoothed calibrant: its error is never propagated}
+\label{sec:i13}
+
+Also found during this study, in both modes, and fixed in \pyc\ in December
+2026 (commit \file{5086795}).
+
+\what After the division by the calibrant, the error of the sample is
+$e_s/I_v$: the error of the vanadium is ignored.
+
+\why This is right if the vanadium is smoothed (its noise is then negligible),
+but with \code{/smoothing=0} (2-axis) or without spline (time of flight) the
+vanadium is as noisy as the sample. For $y=I_s/I_v$,
+$e_y=\sqrt{e_s^2+(I_s e_v/I_v)^2}/I_v$. With similar statistics in sample and
+vanadium the reported error is half the real one.
+
+\fix $\sqrt{e_s^2+(I_se_v/I_v)^2}/I_v$ for an unsmoothed calibrant
+(\bcode{routines.calibrant_ratio_error}). A smoothed calibrant is still treated
+as noise-free.
+
+\test 60 Poisson replicas (script \file{i12\_vanerr.py}). 2-axis,
+\code{/smoothing=0}: reported/real 0.50 (\cor) and 1.02 (\pyc). 2-axis, smoothed
+vanadium: 0.99 in both. Time of flight, unsmoothed vanadium: 1.02 in \pyc.
+Regression test: \bcode{test_calibrant_error_propagation}.
+
+% =========================================================================
+\chapter{End-to-end validation of Part I}
+% =========================================================================
+
+\section{The validation matrix}
+
+Every row of Table~\ref{tab:matrix} is a complete correction of synthetic raw
+data without noise, so the numbers are pure bias. In 15 configurations \pyc\
+returns the input $\dcs$ within 0.1\% (mean) wherever the method is exact.
+\cor\ is off by 0.1--2.5\% on average and up to 1940\% locally.
+
+\begin{table}[ht]
+\centering\small
+\caption{End-to-end matrix: error of $\dcs$ against the truth.}
+\label{tab:matrix}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xcrrrr@{}}
+\toprule
+Id & Configuration & Issues & \multicolumn{2}{c}{\cor} & \multicolumn{2}{c}{\pyc} \\
+ & & & mean & worst & mean & worst \\
+\midrule
+M1 & Ni in V can, standard D4 & 1 & $-0.31\%$ & 0.47\% & $-0.02\%$ & 0.03\% \\
+M2 & Ni in V can, $R_2/H=0.098$ & 1 & $-0.92\%$ & 1.47\% & $-0.01\%$ & 0.02\% \\
+M3 & Si in V can & 1 & $+0.13\%$ & 0.23\% & $-0.03\%$ & 0.03\% \\
+M4 & strong scatterer, $\mu R_s=1$ & 1 & $-1.82\%$ & 2.60\% & $-0.04\%$ & 0.11\% \\
+M5 & strong absorber, $\mu R_a\approx0.9$ & 1 & $+0.11\%$ & 0.22\% & $-0.03\%$ & 0.05\% \\
+M6 & Ni in V can in V furnace & 1 & $-0.31\%$ & 0.47\% & $-0.02\%$ & 0.03\% \\
+M7 & Ni, can 60\% full & 1, 7 & $-0.31\%$ & 0.47\% & $-0.02\%$ & 0.03\% \\
+M8 & Si in silica can, can calibrant & 1, 2 & $-2.54\%$ & 2.64\% & $-0.07\%$ & 0.07\% \\
+M9 & Si in TiZr can, can calibrant & 1, 2 & $-0.59\%$ & 0.64\% & $-0.03\%$ & 0.04\% \\
+L1 & M1 + direct-beam tail, two qualifiers & 1, 3 & -- & 1940\% & -- & 1.2\% \\
+S1 & V(110) at the first angle, SG smoothing & 6 & -- & 40\% & -- & 4.0\% \\
+P1 & flat cell, reflection & 11 & $-2.0\%$ & 6.2\% & $-0.06\%$ & 1.2\% \\
+P2 & flat cell, transmission & none & $+0.03\%$ & 0.45\% & $+0.03\%$ & 0.45\% \\
+P3 & flat cell at $-45^\circ$ & 11 & $-0.9\%$ & 2.2\% & $+0.01\%$ & 0.3\% \\
+P4 & flat cell, transmission, $t_v=t_s/2$ & 12 & $-50.0\%$ & 50.2\% & $+0.04\%$ & 0.8\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.9\linewidth]{f08_matrix.pdf}
+  \caption{Mean error of $\dcs$ for the cylinder configurations M1--M9 and the
+  flat cells P1, P3 (bars), and worst point of \cor\ (dashes).}
+  \label{fig:matrix}
+\end{figure}
+
+\section{Error bars}
+
+Figure~\ref{fig:errbars} collects the error-bar tests. \cor\ is wrong in both
+directions: too small by a factor $f$ for partial fills and by 2 for an
+unsmoothed vanadium, 70--120 times too large in time of flight, and zero for the
+vanadium in a furnace. \pyc\ is within 10\% of the real scatter everywhere.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\linewidth]{f07_errorbars.pdf}
+  \caption{Ratio of the reported error to the real scatter of Poisson replicas
+  (1 is right). Open circle: zero error.}
+  \label{fig:errbars}
+\end{figure}
+
+\section{Three patterns}
+
+\begin{enumerate}
+  \item \textbf{No case favours \cor.} In every configuration \pyc\ is closer to
+        the truth, or equal when no issue is active (P2).
+  \item \textbf{The common case hides the errors.} For a powder in a V can with a
+        V rod (M1) \cor\ is off by only 0.3\%, below what most users notice. The
+        errors sit in the less common set-ups, where users have the fewest means
+        to check the result.
+  \item \textbf{Error bars matter.} A Rietveld refinement or a reverse Monte
+        Carlo fit weighted by the error bars gives the wrong statistical weight
+        to the affected data.
+\end{enumerate}
+
+\section{Answers to the usual objections}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Objection & What the tests show \\
+\midrule
+``\cor\ has been used and validated for 25 years.'' &
+The validations used the common case, a powder in a V can with a V rod, where
+\cor\ is off by only 0.3\% (M1). The errors sit in branches used less often
+(low angle with two qualifiers, can as calibrant, plates, partial fill, time of
+flight) and were never exercised. \\
+``The differences are within the uncertainty of the method.'' &
+Not in those branches: 2.5\% for a silica-can calibrant, 2--6\% for a plate in
+reflection, 50\% for a plate normalised to a thinner vanadium, 40\% at an edge
+peak, 1940\% at low angle. The error bars themselves are off by $\times0.3$ to
+$\times120$. \\
+``These are choices, not bugs.'' &
+Each issue contradicts the formulas that \cor\ itself states: a variable
+computed and never used (\code{d2}), an interface called with its arguments
+swapped, a variance that shrinks when two measurements are subtracted, a
+transmission factor of 1.96, a plate volume proportional to the square of its
+thickness. \\
+``The $\delta$ of \cor\ is closer to the truth.'' &
+By $0.003\,\ssf$ in the standard case (Chapter~\ref{chap:ms}), out of a
+shortfall of $0.15\,\ssf$. It is a coincidence of two errors of opposite sign
+(issue 1 always increases $\delta_2$, the empirical series always reduces
+$\delta$), and it vanishes when $R/H$ falls just above a node of the table. \\
+``Old results will change.'' &
+\faith\ keeps them reproducible. For a standard D4 run the change is about
+0.3\%, small next to what both modes miss (Part~II). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% =========================================================================
+\part{pycorrect against MCAMS}
+% =========================================================================
+
+% =========================================================================
+\chapter{Two models of the same experiment}
+% =========================================================================
+
+Part~I showed that \pyc\ computes what \cor\ intends to compute. Part~II asks
+whether what \cor\ intends to compute is right. The tests are end-to-end runs:
+raw data are generated with \mcams\ factors (seed 1, $600\,000$ neutrons
+$\times$ 4 batches per factor), and corrected (1) by \cor, (2) by \pyc, and (3) by
+\pyc\ with factors from an independent \mcams\ run (seed 101), so that the
+residual of method 3 includes the Monte Carlo noise of two runs. As in \cor,
+the sample height equals the beam height in these runs, so the comparison does
+not penalise the analytic methods for the tall-sample effect, which is shown
+separately (Section~\ref{sec:tall}).
+
+\begin{table}[ht]
+\centering\small
+\caption{What each method computes.}
+\label{tab:ingredients}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Ingredient & \cor & \pyc & \pyc\ + \mcams \\
+\midrule
+Cylinder attenuation & \code{ATCORS} quadrature at 10 angles + 4th-degree polynomial & same & Monte Carlo (direct method) at each angle \\
+Furnace factors & parabola through 0$^\circ$, 90$^\circ$, 180$^\circ$ & same & Monte Carlo at each angle \\
+Double scattering $\delta_2$ & Blech \& Averbach table, $R/H$ interpolation lost & table, bilinear & Monte Carlo \\
+Higher orders & series $d+0.694d^2+0.370d^3+\dots$ & same & Monte Carlo, all orders \\
+Angle dependence of $\delta$ & none & none & yes \\
+Sample height & equal to beam height & same & real geometry \\
+Beam narrower than sample & single-panel quadrature & same & real beam, any profile \\
+Multiple scattering of a plate & not corrected & not corrected & \mcams\ slab or disc \\
+$\delta$ of an empty-can calibrant & wrong arguments & can smeared over a full cylinder & real annulus \\
+Cost & seconds & seconds & about a minute per set-up \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =========================================================================
+\chapter{The limits of the analytic model}
+\label{chap:ms}
+% =========================================================================
+
+\section{Multiple scattering in a standard D4 sample}
+
+Ni powder in a V can (M1, $\mu R=0.54$, $\sigma_s/\sigma_t=0.94$):
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & \cor & \pyc & \pyc\ + \mcams \\
+\midrule
+$\delta$ sample + can & 0.486 & 0.482 & 0.654 ($5^\circ$) to 0.617 ($135^\circ$) \\
+$\delta$ vanadium rod & 0.121 & 0.120 & 0.127 \\
+$\dcs$ error at 5$^\circ$ ($\ssf$) & $+0.152$ & $+0.155$ & $-0.010$ \\
+$\dcs$ error at 90$^\circ$ ($\ssf$) & $+0.133$ & $+0.136$ & $-0.007$ \\
+$\dcs$ error at 134$^\circ$ ($\ssf$) & $+0.117$ & $+0.120$ & $-0.006$ \\
+$\dcs$ relative error, 2--135$^\circ$ & $+6.5\%$ to $+22.5\%$ & $+6.6\%$ to $+22.9\%$ & $-0.96\%$ to $-0.57\%$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{f10_ch2_errors.pdf}
+  \caption{Error of $\dcs$ in units of $\ssf$ for the three methods. (a) Ni in a V
+  can (M1). (b) Strong scatterer (M4). The analytic error is not a constant: it
+  falls with angle because the true $\delta$ does.}
+  \label{fig:ch2err}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{f11_ch2_delta.pdf}
+  \caption{$\delta$ of sample + can: constant in both analytic modes, angle
+  dependent and larger in \mcams.}
+  \label{fig:ch2delta}
+\end{figure}
+
+The analytic error is not a constant (Figure~\ref{fig:ch2err}). It falls by
+$0.035\,\ssf$ from low to high angle, because the real $\delta$ decreases with
+angle (Figure~\ref{fig:ch2delta}). A constant offset could be absorbed by
+renormalising to the high-$Q$ limit; a slope cannot: it changes the shape of
+$S(Q)$ and the low-$r$ part of $g(r)$.
+
+\cor\ is $0.003\,\ssf$ closer to \mcams\ than \pyc\ here. This is the
+coincidence of two errors described in the objections of Part~I, worth 2\% of
+the missing multiple scattering. It is not an argument for keeping issue 1.
+
+\section{Where the analytic model fails: the higher orders}
+
+The Blech \& Averbach $\delta_2$ table itself is right: \mcams\ reproduces it
+within 1\% up to $\mu R=1$ (Figure~\ref{fig:b1}). What fails is the series that
+extends it to all orders, $\delta=d+0.694d^2+0.370d^3+\dots$. In the
+simulations each order is $(1.03$--$1.2)\,d$ times the previous one, not
+$0.694\,d$. For a pure scatterer at $\mu R=1$ and $R/H=0.1$ the series gives
+$\delta=0.81$ where \mcams\ gives 1.31 (Figure~\ref{fig:b2}). For the strong
+scatterer M4 the error of $\dcs$ is $+0.66\,/\,{+0.50}\,/\,{+0.41}\,\ssf$ at
+5$^\circ$/90$^\circ$/134$^\circ$ in \cor\ ($+30\%$ to $+95\%$), and
+$-0.02\,\ssf$ ($-1.4\%$ to $-2.7\%$) with \mcams\ factors
+(Figure~\ref{fig:ch2err}b).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.78\linewidth]{B1_delta2.pdf}
+  \caption{$\delta_2$ of a pure scatterer: Blech \& Averbach table (lines) and
+  \mcams\ (symbols) for several $R/H$. From the earlier \pyc/\mcams\ study
+  (\file{docs/validation/report}).}
+  \label{fig:b1}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.78\linewidth]{B2_delta_total.pdf}
+  \caption{Total $\delta$ (all orders) for $R/H=0.1$: the series of \cor\ and
+  \pyc\ against \mcams, for a pure scatterer and for $\sigma_s/\sigma_t=0.5$.
+  The dashed line is $d/(1-d)$, a much better closure than the series for
+  $\mu R\leq0.75$.}
+  \label{fig:b2}
+\end{figure}
+
+\section{Angle dependence and the container}
+
+$\delta$ depends on the angle by about $\pm3.5\%$ for the Ni sample
+(Figure~\ref{fig:b3}), more for stronger scatterers (1.48 at $0^\circ$ against
+1.23 at $135^\circ$ for M4). The analytic model has a single $\delta$ for all
+angles. It treats the sample + can as one cylinder of averaged density, which
+also changes $\delta$: 0.469 (sample + can) against 0.486 (sample alone) in
+\pyc, while \mcams\ gives 0.633 and 0.625.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.78\linewidth]{B3_angle.pdf}
+  \caption{$\delta(2\theta)$ for the Ni sample alone and in its V can, $H=3$~cm:
+  \mcams\ against the constant of \pyc. From the earlier study.}
+  \label{fig:b3}
+\end{figure}
+
+\section{Sample taller than the beam}
+\label{sec:tall}
+
+The analytic model uses one height $H$ for the sample and the beam. On D4 the
+sample is usually taller than the beam: neutrons scattered out of the beam can
+come back into the detector after a second scattering in the part of the sample
+that is not illuminated. For Ni with a 3~cm beam, \mcams\ gives $\delta=0.609$
+for a 3~cm sample and 0.646, 0.651 and 0.655 for 4, 6 and 10~cm
+(Figure~\ref{fig:b4}); \pyc\ gives 0.486 whatever the sample height.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.66\linewidth]{B4_tall_sample.pdf}
+  \caption{$\delta$ (angle average) of the Ni rod against the sample height, for
+  a 3~cm beam. From the earlier study.}
+  \label{fig:b4}
+\end{figure}
+
+\section{Furnace}
+
+The analytic methods compute $A_{h,sch}$, $A_{h,ch}$ and $A_{h,h}$ at
+$0^\circ$, $90^\circ$ and $180^\circ$ only, and join them with a parabola. The
+real $A_{h,sch}$ has dips where the beam scattered by the furnace wall crosses
+the sample (Figure~\ref{fig:furnarrow}a): \pyc\ is $+4.9\%$ off at 30$^\circ$
+in this test, and up to 9\% in the earlier study. The furnace subtraction then
+changes $\dcs$ by $-1.06\%$, $-2.56\%$ and $-0.63\%$ at 10$^\circ$, 30$^\circ$
+and 120$^\circ$ in both analytic modes, and by at most 0.04\% with \mcams\
+factors.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{f12_ch2_furnace_narrow.pdf}
+  \caption{Ratio of the \pyc\ factors to \mcams. (a) Furnace factors, M6.
+  (b) Beam of 0.2~cm on a 0.6~cm sample.}
+  \label{fig:furnarrow}
+\end{figure}
+
+\section{Beam narrower than the sample}
+
+With a 0.2~cm beam on a 0.6~cm sample (Figure~\ref{fig:furnarrow}b), the
+single-panel quadrature of \code{ATCORS} overestimates $A_{s,sc}$ by 1--1.4\% and
+misses $A_{c,sc}$ by up to 5.5\% near 17$^\circ$. An independent
+direct-sampling calculation agrees with \mcams: $A_{s,sc}$ at 90$^\circ$ is
+0.4020 (\pyc), 0.3981 (\mcams), 0.3982 (direct sampling).
+
+\section{Empty can as calibrant}
+
+The analytic $\delta$ of an empty can smears the can over a full cylinder of
+reduced density; \mcams\ simulates the annulus. Can $R=0.30/0.35$~cm,
+$H=5$~cm:
+
+\begin{center}\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Can & $\delta$ \cor & $\delta$ \pyc & $\delta$ \mcams \\
+\midrule
+V & 0.0399 & 0.0382 & $0.0438\pm0.0005$ \\
+TiZr & 0.0232 & 0.0276 & $0.0305\pm0.0005$ \\
+silica & 0.0004 & 0.0233 & $0.0262\pm0.0009$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\pyc\ removes the large error (issue 2); \mcams\ adds a further 0.3--0.6\% to
+the normalisation.
+
+\section{Partially filled containers}
+
+The fullness step of \cor\ and \pyc,
+$(I_{sc}-(1-f)I_c)/f$, is exact for single scattering wherever the powder sits
+in the beam, if the can covers the whole beam height and the beam is uniform.
+The \mcams\ layers with their own bottom and height show three limits
+(Figure~\ref{fig:vmult}):
+\begin{itemize}
+  \item the multiple-scattering correction ignores the fullness: the analytic
+        $\delta$ is 0.454 for $f=1$ and for $f=0.5$, \mcams\ gives 0.673 and
+        0.641 at 10$^\circ$;
+  \item with the can bottom inside the beam the single scattering is wrong by
+        $-1.1\%$;
+  \item with a Gaussian vertical beam profile, $f$ taken as a fraction of the
+        height gives $-33\%$; $f$ must be the fraction of the \emph{flux}.
+\end{itemize}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.9\linewidth]{V_multiple.pdf}
+  \caption{Multiple scattering left after the fullness step and the Paalman \&
+  Pings correction of \cor, for a Ni powder in a V can filled to several
+  levels. From the earlier study.}
+  \label{fig:vmult}
+\end{figure}
+
+\section{Flat plates}
+
+Neither \cor\ nor \pyc\ corrects the multiple scattering of a plate: $\delta=0$.
+For a 2~mm Ni flat cell with V windows (beam $15\times20$~mm), \mcams\ gives
+$\delta_{\rm eff}=0.55$ in transmission and 0.54 in reflection. This is a 55\%
+error of the sample scattering, larger than in the cylinder, because a plate is
+extended in the plane where the second scattering happens.
+
+% =========================================================================
+\chapter{Geometries that only MCAMS can handle}
+\label{chap:geom}
+% =========================================================================
+
+\pyc\ knows two shapes: an infinite solid cylinder, with at most one can wall
+in contact with it and one furnace, and an infinite flat plate between two
+identical windows. Everything else is outside its model. \mcams\ describes a
+sample as a list of layers of any material, each with its own vertical extent,
+in four shapes (Figure~\ref{fig:geom}, Table~\ref{tab:geom}).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{f09_geometries.pdf}
+  \caption{Typical sample geometries on D4 (horizontal sections, except the
+  partial fill and the tall sample, seen from the side; yellow: beam).}
+  \label{fig:geom}
+\end{figure}
+
+\begin{table}[ht]
+\centering\small
+\caption{Geometries and effects: what each code can describe.
+\yes: yes; \partly: approximately; \no: no.}
+\label{tab:geom}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X cc >{\raggedright\arraybackslash}p{5.2cm}@{}}
+\toprule
+Geometry or effect & \pyc & \mcams & Notes \\
+\midrule
+Solid cylinder, one can wall, one furnace & \yes & \yes & \pyc: \code{ATCORS}; \mcams: concentric cylinders \\
+Several environment layers (cryofurnace, radiation shields, vacuum jacket) & \no & \yes & any number of concentric layers \\
+Gap between sample and can, annular can & \no & \yes & a layer with $\mu=0$ \\
+Hollow (annular) sample, e.g.\ for a strong absorber & \no & \yes & \\
+Pressure cell with several walls (TiZr, Al, steel) & \no & \yes & multi-layer cylinder \\
+Partly filled can & \partly & \yes & \pyc: fullness scale, single scattering only \\
+Can bottom inside the beam & \no & \yes & layer bottom/height \\
+Sample taller than the beam; offset vertically & \no & \yes & sample height, \code{y_bottom} \\
+Beam narrower than the sample & \partly & \yes & \pyc: single-panel quadrature (1--5\%) \\
+Non-uniform beam profile & \no & \yes & any $H(x)$, $V(y)$ \\
+Flat plate, attenuation & \yes & \yes & any angle in both \\
+Flat plate, multiple scattering & \no & \yes & slab \\
+Plate of finite width and height & \no & \yes & slab of given size \\
+Disc (pellet, round flat cell) & \no & \yes & version 2.3 \\
+Sphere and spherical shells (droplet, flask) & \no & \yes & version 2.4 \\
+Angle dependence of $\delta$ & \no & \yes & \\
+Anisotropic scattering & \no & \yes & Henyey--Greenstein or user function \\
+Multiple scattering of an empty-can calibrant & \partly & \yes & \pyc: smeared cylinder \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{How to use MCAMS for these geometries}
+
+\begin{itemize}
+  \item \textbf{Cylinders through the \pyc\ chain.} \code{toscana.corrections}
+        builds a \code{CylinderSetup} (sample, containers, environment layers,
+        vanadium, partial filling) and \bcode{compute_factors(setup, angles, method="mcams")} returns all the Paalman \& Pings factors and $\delta$
+        on the data grid. They are applied with
+        \bcode{correct_2axis(state, factors=...)}, which keeps the subtraction,
+        normalisation, Placzek and low-angle steps of \pyc. \bcode{bridge.mcams_factors_like_pycorrect}
+        does the same from a \pyc\ state.
+  \item \textbf{Other shapes.} \bcode{make_sample("slab" | "disc" | "sphere", layers, ...)} creates the sample; \code{multiple_scattering} and the
+        direct method give $\delta(2\theta)$ and the attenuation factors. For a
+        plate, \code{correct_2axis} accepts \code{factors=\{"delta_sa": ...,
+        "delta_va": ...\}} with \code{geometry plate}, so the \mcams\ $\delta$ of
+        a slab can be used directly. This step is not yet automated in the bridge.
+\end{itemize}
+
+\section{The limits of MCAMS}
+
+\mcams\ is not free of assumptions, and the recommendations of Part~III take
+them into account:
+\begin{itemize}
+  \item scattering is elastic and, by default, isotropic in each layer; real
+        coherent scatterers have an angular pattern ($S(Q)$), which can be given
+        as a user function but is usually not known in advance;
+  \item the detector is a direction, without size or distance;
+  \item there is no container bottom, lid or support, and the beam is parallel;
+  \item results carry Monte Carlo noise (0.1--0.5\% on the factors with the
+        $200\,000\times5$ neutrons of the bridge) and take about a minute per set-up;
+  \item the automatic bridge to \pyc\ covers cylinders; plates, discs and
+        spheres need the $\delta$ and factors to be passed by hand.
+\end{itemize}
+None of these is worse than the corresponding assumption of the analytic model,
+which also assumes elastic isotropic scattering, a point detector and no
+container bottom.
+
+\section{Summary of Part II}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{3.0cm}@{}}
+\toprule
+Question & \cor & \pyc & \pyc\ + \mcams \\
+\midrule
+Free of coding errors & no (13) & yes & yes \\
+Cylinder attenuation, wide beam & 0.1--0.5\% & 0.1--0.5\% & reference \\
+Narrow beam, furnace & 1--9\% & 1--9\% & reference \\
+Multiple scattering, $\mu R\approx0.5$ & $0.12$--$0.16\,\ssf$ & same & $<0.01\,\ssf$ \\
+Multiple scattering, $\mu R\approx1$ & $0.4$--$0.7\,\ssf$ & same & $\approx0.02\,\ssf$ \\
+Flat plates & wrong $A_{c,sc}$, normalisation $\propto t^2$, no $\delta$ & right $A_{c,sc}$ and normalisation, no $\delta$ & $\delta$ from \mcams\ slab \\
+Other geometries (Table~\ref{tab:geom}) & no & no & yes \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The order of improvement is: first remove the coding errors (\pyc), then replace
+the analytic attenuation and multiple-scattering factors by \mcams. The second
+step changes the result much more than the first, but it builds on it: the
+\mcams\ factors go through the \pyc\ subtraction chain, which must itself be
+right.
+
+% =========================================================================
+\part{Recommendations for D4}
+% =========================================================================
+
+% =========================================================================
+\chapter{When the analytic model is enough}
+\label{chap:rule}
+% =========================================================================
+
+\section{The size of the missing multiple scattering}
+
+The decisive number is the product $\mu_sR$ of the scattering coefficient and
+the radius of the sample (for a plate, $\mu_s t$). To turn it into a rule, the
+$\delta$ of \pyc\ was compared with \mcams\ for a D4 cylinder ($R=0.30$~cm,
+sample and beam 5~cm high, beam 1.5~cm wide), for a scattering fraction
+$\sigma_s/\sigma_t=0.95$ (weakly absorbing powders and liquids, the majority on D4) and 0.5
+(absorbing samples). The missing $\delta$ is, to a good approximation, the
+error of $\dcs$ in units of $\ssf$ (Figure~\ref{fig:recscan}, script
+\file{rec\_scan.py}).
+
+\begin{center}\small
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+$\sigma_s/\sigma_t$ & $\mu R$ & $\mu_sR$ & $\delta$ \pyc & $\delta$ \mcams\ (10$^\circ$ / 120$^\circ$) & missing at 10$^\circ$ \\
+\midrule
+0.95 & 0.05 & 0.05 & 0.056 & 0.055 / 0.055 & $-0.001$ \\
+0.95 & 0.10 & 0.10 & 0.110 & 0.113 / 0.113 & $0.003$ \\
+0.95 & 0.20 & 0.19 & 0.213 & 0.239 / 0.237 & $0.026$ \\
+0.95 & 0.30 & 0.29 & 0.309 & 0.353 / 0.348 & $0.045$ \\
+0.95 & 0.50 & 0.48 & 0.477 & 0.605 / 0.578 & $0.128$ \\
+0.95 & 0.75 & 0.71 & 0.644 & 0.943 / 0.859 & $0.299$ \\
+0.95 & 1.00 & 0.95 & 0.765 & 1.330 / 1.132 & $0.565$ \\
+\midrule
+0.5 & 0.20 & 0.10 & 0.105 & 0.109 / 0.108 & $0.004$ \\
+0.5 & 0.30 & 0.15 & 0.148 & 0.160 / 0.158 & $0.011$ \\
+0.5 & 0.50 & 0.25 & 0.220 & 0.244 / 0.235 & $0.024$ \\
+0.5 & 1.00 & 0.50 & 0.331 & 0.416 / 0.367 & $0.085$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.72\linewidth]{f13_rec_missing_delta.pdf}
+  \caption{Multiple scattering missing in the analytic model against $\mu_sR$,
+  for a D4 cylinder with the sample height equal to the beam height. A sample
+  taller than the beam adds 6--8\% to the \mcams\ value (Section~\ref{sec:tall}).}
+  \label{fig:recscan}
+\end{figure}
+
+\begin{note}[Rule]
+\begin{itemize}
+  \item $\mu_sR\lesssim0.1$: the analytic $\delta$ is good to $0.005\,\ssf$.
+        \pyc\ alone is enough for a solid cylinder in a V can.
+  \item $0.1\lesssim\mu_sR\lesssim0.2$: 0.01--0.03\,$\ssf$ missing. Enough to
+        be visible in the high-$Q$ limit of $S(Q)$ and in the normalisation of a
+        PDF; use \mcams\ for quantitative work.
+  \item $\mu_sR\gtrsim0.2$: \mcams\ is required. Above $\mu_sR\approx0.5$ the
+        analytic $\delta$ misses more than a tenth of the signal, with a slope in
+        angle.
+\end{itemize}
+Independently of $\mu_sR$, \mcams\ is required for every set-up of
+Table~\ref{tab:geom} that \pyc\ cannot describe.
+\end{note}
+
+\section{Decision diagram}
+
+\begin{center}
+\begin{tikzpicture}[node distance=7mm and 8mm, every node/.style={font=\small},
+  q/.style={draw=accent,fill=noteback,rounded corners,align=center,text width=4.4cm,inner sep=4pt},
+  a/.style={draw=accent3,fill=accent3!10,rounded corners,align=center,text width=3.4cm,inner sep=4pt},
+  b/.style={draw=accent2,fill=warnback,rounded corners,align=center,text width=3.4cm,inner sep=4pt},
+  ar/.style={-{Stealth[length=2mm]},draw=ink2}]
+  \node[q] (g) {Solid cylinder in one V/TiZr/silica can, at most one furnace layer, beam covers the sample width, can full?};
+  \node[q, below=of g] (t) {Sample about as tall as the beam (within 10--20\%)?};
+  \node[q, below=of t] (m) {$\mu_sR\lesssim0.1$?};
+  \node[a, below=of m] (p) {\pyc\ alone\\(\fixed)};
+  \node[b, right=12mm of t] (mc) {\pyc\ chain with \mcams\ factors and $\delta$};
+  \draw[ar] (g) -- node[left]{yes} (t);
+  \draw[ar] (t) -- node[left]{yes} (m);
+  \draw[ar] (m) -- node[left]{yes} (p);
+  \draw[ar] (g.east) -| node[above, pos=0.25]{no} (mc.north);
+  \draw[ar] (t) -- node[above]{no} (mc);
+  \draw[ar] (m.east) -| node[below, pos=0.25]{no} (mc.south);
+\end{tikzpicture}
+\end{center}
+
+In every branch, \pyc\ runs with \fixed. \faith\ is only for reproducing an old
+\cor\ result number for number.
+
+% =========================================================================
+\chapter{Recipes for typical D4 experiments}
+\label{chap:recipes}
+% =========================================================================
+
+The recipes assume the usual D4 measurement set: sample in its container, empty
+container, empty environment (if any), vanadium rod, and background (cadmium
+or empty beam). The numbers quoted come from Parts~I and II.
+
+\section{Before the experiment}
+
+\begin{itemize}
+  \item \textbf{Compute $\mu_sR$ and $\mu_aR$} of the sample at the wavelength of
+        the experiment, from its composition and packing density, before choosing
+        the container. Aim for $\mu_sR\lesssim0.2$ where the counting statistics
+        allow: the correction is then small and the residual uncertainty of the
+        model negligible.
+  \item \textbf{Measure the beam} profile and size at the sample position; \mcams\
+        uses them directly, and the fullness of a partly filled can is a
+        fraction of the \emph{flux}, not of the height.
+  \item \textbf{Note the real heights}: sample, can, and position of the can
+        bottom with respect to the beam.
+  \item \textbf{Measure every container and environment empty}, in the same
+        configuration as with the sample.
+\end{itemize}
+
+\section{Twelve typical cases}
+
+\begin{description}
+  \item[1. Powder or liquid in a V can, weak scatterer ($\mu_sR\lesssim0.1$).]
+        \pyc\ alone. The analytic factors are within 0.5\% and $\delta$ within
+        $0.005\,\ssf$. If the sample is much taller than the beam, compute
+        $\delta$ with \mcams.
+  \item[2. Typical powder or liquid in a V can ($0.1\lesssim\mu_sR\lesssim0.5$).]
+        This is the most frequent case on D4 (Ni in a 6~mm can: $\mu_sR=0.51$).
+        Use the \pyc\ chain with \mcams\ factors and $\delta$ (\bcode{compute_factors(setup, angles, method="mcams")}, or \bcode{bridge.mcams_factors_like_pycorrect}). Without
+        \mcams\ the result is too high by up to $0.15\,\ssf$, with a slope in
+        angle that distorts $S(Q)$ and the low-$r$ region of $g(r)$.
+  \item[3. Strong scatterer ($\mu_sR\gtrsim0.5$).] \mcams\ is mandatory: the
+        analytic $\delta$ misses $0.3$--$0.6\,\ssf$ (Figure~\ref{fig:recscan}).
+        Consider a smaller diameter or an annular sample; the counting time
+        lost is usually smaller than the systematic error removed.
+  \item[4. Strong absorber (Li, B, Cd, Sm, Gd, \dots).] Attenuation dominates.
+        Use the shortest wavelength available and a small diameter or a hollow
+        (annular) sample. \pyc\ cannot describe a hollow sample; \mcams\ can.
+        $\delta$ is small ($\mu_sR$ is small), but $A_{s,sc}$ varies strongly with
+        angle, so the factors must be computed at every angle, not fitted.
+  \item[5. Liquid in a silica or TiZr cell without vanadium.] When the empty cell
+        is the calibrant, \cor\ 2.24 loses most of the multiple scattering of a
+        silica cell ($-2.5\%$ on $\dcs$; issue 2). \pyc\ fixes it; \mcams\ adds the
+        real annulus (another 0.3--0.6\%). Prefer a vanadium rod when possible.
+  \item[6. Sample in a furnace with one V or Nb heating element.] \pyc\ handles
+        one furnace layer, but its parabola misses the dips of $A_{h,sch}$ (up to
+        5--9\%, changing $\dcs$ by up to 2.5\% near 30$^\circ$). Use \mcams\ factors.
+  \item[7. Cryostat, cryofurnace or furnace with radiation shields.] Several
+        concentric layers: outside the analytic model. Describe all the walls in
+        a \code{CylinderSetup} and use \mcams.
+  \item[8. High-pressure cells.] Multi-wall cylinders (TiZr, Al alloys, steel):
+        \mcams\ only. The pressure medium and gaps are extra layers.
+  \item[9. Small amount of sample, partly filled can.] Use \code{/fullness} with
+        $f$ equal to the fraction of the beam \emph{flux} covered by the sample;
+        \pyc\ now propagates its error correctly (issue 7). The single scattering
+        is then exact if the can covers the whole beam; for the multiple
+        scattering, and whenever the can bottom is inside the beam, describe the
+        filled layer with its bottom and height in \mcams.
+  \item[10. Beam narrower than the sample (slits, small beam).] The analytic
+        quadrature is off by 1--1.4\% for the sample and up to 5.5\% for the can.
+        Use \mcams\ with the measured beam size and profile.
+  \item[11. Flat plates (flat cells, films, plates in reflection).] Use \pyc\
+        with \code{geometry plate} and \fixed: the reflection factors (issue 11)
+        and the vanadium-plate normalisation (issue 12) were wrong in \cor\ 2.24.
+        Near grazing exit ($2\theta\approx90^\circ$ at normal incidence) the
+        polynomial fit of the factors leaves errors of about 1\%: exclude
+        those angles or tilt the plate. Multiple scattering is not corrected
+        by \pyc: compute $\delta(2\theta)$ with an \mcams\ slab of the real size
+        and pass it as \code{factors=\{"delta_sa": ...\}} ($\delta\approx0.55$ for
+        2~mm of Ni). For round cells or pellets, use the \mcams\ disc.
+  \item[12. Spherical samples (droplets, flasks, levitated samples).] \mcams\
+        sphere only.
+\end{description}
+
+\section{Data treatment settings}
+
+\begin{itemize}
+  \item \textbf{Vanadium}: smooth it (polynomial or Savitzky--Golay); \pyc\ skips
+        Bragg peaks at the edges of the range (issue 6). If it is used unsmoothed,
+        \pyc\ now propagates its error (issue 13).
+  \item \textbf{Low-angle correction}: any combination of qualifiers is right in
+        \pyc\ (issue 3). With \cor\ 2.24 never use two or more.
+  \item \textbf{Placzek correction} of light molecular liquids: \code{placzek
+        diatomic $\omega$} is effective only in \pyc\ (issue 8).
+  \item \textbf{Error bars}: \pyc\ error bars match the counting statistics in
+        every test (Figure~\ref{fig:errbars}); fits and reverse Monte Carlo can
+        use them as weights.
+  \item \textbf{\mcams\ statistics}: $200\,000\times5$ neutrons (the default of
+        the bridge) give 0.1--0.5\% on the factors and a few $10^{-3}$ on
+        $\delta$; check the batch error returned by \mcams.
+\end{itemize}
+
+\section{Checks of the result}
+
+\begin{itemize}
+  \item At high $Q$, $\dcs$ must oscillate around the self-scattering level
+        (including the Placzek term). A constant excess is a normalisation
+        problem; an excess that grows towards low angle is the signature of
+        missing multiple scattering.
+  \item $g(r)$ must be flat and equal to zero below the first interatomic
+        distance. Oscillations there come from a slope in $S(Q)$, typically
+        multiple scattering or attenuation.
+  \item For a new geometry, correct a vanadium or a known sample in the same
+        container and environment and check that its $\dcs$ is flat (vanadium)
+        or matches the reference.
+\end{itemize}
+
+% =========================================================================
+\appendix
+\chapter{Reproducibility}
+% =========================================================================
+
+All scripts are in \file{docs/validation/faithful/} of the ToScaNA
+repository, with a README; the outputs used here are in \file{results/}. Each
+script imports ToScaNA through \file{tests/\_pkg.py} and runs with
+\file{python <script>} in an environment with NumPy and SciPy. The figures of
+this report are produced by \file{report/make\_figures.py}; Figures~\ref{fig:b1},
+\ref{fig:b2}, \ref{fig:b3}, \ref{fig:b4} and \ref{fig:vmult} come from the
+earlier \pyc/\mcams\ study (\file{docs/validation/compare\_pycorrect\_mcams.py}
+and \file{compare\_vertical\_extent.py}).
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}X r@{}}
+\toprule
+Script & Content & Runtime \\
+\midrule
+\file{common.py} & forward model, reference $\delta$, runners for both modes & -- \\
+\file{i01\_mscat.py} & issue 1 & 2 s \\
+\file{i02\_cancal.py}, \file{i02b.py} & issue 2 & 3 s \\
+\file{i03\_lowang.py} & issue 3 & 2 s \\
+\file{i04\_vcan.py} & issue 4 (80 replicas) & 20 s \\
+\file{i05\_smooth.py}, \file{i05b.py} & issue 5 & 30 s \\
+\file{i06\_sg.py} & issue 6 & 1 s \\
+\file{i07\_full.py} & issue 7 (60 replicas) & 40 s \\
+\file{i08\_plac.py} & issue 8 & 1 s \\
+\file{i09\_tof.py} & issues 9 and 10 & 20 s \\
+\file{i11\_plate.py}, \file{i11b\_chain.py} & issue 11; \file{i11b\_chain.py 0.1}: issue 12 & 10 s \\
+\file{i12\_vanerr.py} & issue 13 (60 replicas) & 1 min \\
+\file{matrix.py} & end-to-end matrix M1--M9 & 5 s \\
+\file{ch2\_run.py <case> 600000}, \file{ch2\_an.py}, \file{ch2\_can.py} & Part II (cases D4, strong, furnace, narrow) & 1 min each \\
+\file{rec\_scan.py} & Part III, missing $\delta$ against $\mu_sR$ & 3 min \\
+\file{report/make\_figures.py} & figures of this report & 1 min \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The regression tests \bcode{test_plate_normalisation} and
+\bcode{test_calibrant_error_propagation} in \file{tests/test\_pycorrect.py} cover
+issues 12 and 13.
+
+\end{document}
